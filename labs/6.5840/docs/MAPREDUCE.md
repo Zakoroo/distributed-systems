@@ -1,5 +1,7 @@
 # 6.5840 MapReduce design
 
+Set `MR_MODE=distributed` on the coordinator and worker commands to use TCP and worker-local files. [Advanced MapReduce design and demo](ADVANCED_MAPREDUCE.md)
+
 The coordinator schedules one map task per input file and one reduce task per partition. Workers and the coordinator run in the same directory and exchange task assignments and completions over a Unix socket. Assignments carry filenames, and the records travel through the shared filesystem. [MIT lab write-up](https://pdos.csail.mit.edu/6.824/labs/lab-mr.html)
 
 ```mermaid

@@ -41,9 +41,15 @@ func ihash(key string) int {
 }
 
 // Worker polls the coordinator, runs assigned tasks, and submits each successful
-// assignment after its files are closed. It returns on an exit reply or a fetch
-// transport failure.
+// assignment after its files are closed. With MR_MODE=distributed it serves
+// local partitions and retries lost connections until an explicit exit reply.
 func Worker(mapf func(string, string) []KeyValue, reducef func(string, []string) string) {
+	if distributedMode() {
+		if err := startDistributedWorker(mapf, reducef); err != nil {
+			log.Fatalf("start distributed worker: %v", err)
+		}
+		return
+	}
 	const pollInterval = 200 * time.Millisecond
 	for {
 		var reply FetchTaskReply

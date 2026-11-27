@@ -24,21 +24,29 @@ type taskState struct {
 }
 
 type Coordinator struct {
-	mu       sync.Mutex
-	files    []string
-	workDir  string
-	maps     []taskState
-	reduces  []taskState
-	nReduce  int
-	reporter *observability.Reporter
+	mu                    sync.Mutex
+	files                 []string
+	workDir               string
+	maps                  []taskState
+	reduces               []taskState
+	nReduce               int
+	reporter              *observability.Reporter
+	servingDistributedJob bool
 }
 
 // MakeCoordinator creates one map task per input file and nReduce reduce tasks.
-// It creates a private .mr-job-* directory in the working directory and starts
-// the RPC server. It panics if nReduce is zero or negative.
+// With MR_MODE=distributed it serves a persistent TCP job. Otherwise it
+// creates a private .mr-job-* directory and serves a job over a Unix socket.
+// It panics if nReduce is zero or negative.
 func MakeCoordinator(files []string, nReduce int) *Coordinator {
 	if nReduce <= 0 {
 		panic("nReduce must be positive")
+	}
+	if distributedMode() {
+		if err := startDistributedCoordinator(files, nReduce); err != nil {
+			log.Fatalf("start distributed coordinator: %v", err)
+		}
+		return &Coordinator{servingDistributedJob: true}
 	}
 
 	// Private to this job and on the same filesystem as the final outputs.
@@ -46,14 +54,12 @@ func MakeCoordinator(files []string, nReduce int) *Coordinator {
 	if err != nil {
 		log.Fatalf("create job directory: %v", err)
 	}
-	stderr, statErr := os.Stderr.Stat()
-	interactive := statErr == nil && stderr.Mode()&os.ModeCharDevice != 0 && os.Getenv("TERM") != "" && os.Getenv("TERM") != "dumb"
 	c := &Coordinator{
 		files:    append([]string(nil), files...),
 		workDir:  workDir,
 		maps:     make([]taskState, len(files)),
 		reduces:  make([]taskState, nReduce),
-		reporter: observability.New(os.Stderr, interactive),
+		reporter: coordinatorReporter(),
 		nReduce:  nReduce,
 	}
 	c.server()
@@ -220,9 +226,13 @@ func (c *Coordinator) server() {
 	go http.Serve(listener, mux)
 }
 
-// Done reports whether every reduce output has been published and displays
-// the current progress when called by the coordinator's polling loop.
+// Done lets the supplied main exit when the basic job has published its output.
+// A distributed coordinator stays available after completion so reconnecting
+// workers can receive the explicit exit response.
 func (c *Coordinator) Done() bool {
+	if c.servingDistributedJob {
+		return false
+	}
 	c.mu.Lock()
 	maps, reduces := countDone(c.maps), countDone(c.reduces)
 	mapTotal, reduceTotal := len(c.maps), len(c.reduces)
