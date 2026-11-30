@@ -11,12 +11,14 @@ import time
 
 
 def address():
+    """Ask the OS for a free loopback port for one lab process."""
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         return f"127.0.0.1:{listener.getsockname()[1]}"
 
 
 def wait_for(path, text, timeout=25):
+    """Wait for a log event and include all process logs on timeout."""
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         if text in path.read_text():
@@ -26,7 +28,8 @@ def wait_for(path, text, timeout=25):
     raise AssertionError(f"Missing {text!r}. Logs: {logs}")
 
 
-def run(coordinator_binary, worker_binary, plugin, case, speculate=False):
+def run(coordinator_binary, worker_binary, plugin, case):
+    """Run one scenario with fresh state and verify the final word counts."""
     with tempfile.TemporaryDirectory(prefix="mradv-") as directory:
         root = Path(directory)
         input_file = root / "input.txt"
@@ -43,36 +46,52 @@ def run(coordinator_binary, worker_binary, plugin, case, speculate=False):
         def start(name, binary, *args, **settings):
             log_path = root / f"{name}.log"
             with log_path.open("ab") as log:
-                env = {**os.environ, "MR_MODE": "distributed", **settings}
+                env = {**os.environ, **settings}
                 process = subprocess.Popen([binary, *args], stdout=log, stderr=log, env=env)
             processes.append(process)
             return process, log_path
 
-        def coordinator():
+        def coordinator(*inputs):
+            if case == "healthy":
+                return start(
+                    "coordinator", coordinator_binary, "--listen", coordinator_address, *inputs,
+                    MR_BIND_ADDRESS="invalid", MR_JOB_DIR=str(job),
+                    MR_REDUCE_TASK_COUNT="8",
+                )
             return start(
-                "coordinator", coordinator_binary, input_file,
-                MR_LISTEN=coordinator_address, MR_JOB_DIR=str(job), MR_REDUCE="8",
-                MR_SPECULATE=str(speculate).lower(),
+                "coordinator", coordinator_binary, *inputs,
+                MR_BIND_ADDRESS=coordinator_address, MR_JOB_DIR=str(job), MR_REDUCE_TASK_COUNT="8",
             )
 
         def worker(name, delay="0s"):
             listen = address()
+            if case == "healthy":
+                return start(
+                    name, worker_binary, "--coordinator", coordinator_address,
+                    "--advertise", listen, "--listen", listen, plugin,
+                    MR_BIND_ADDRESS="invalid", MR_COORDINATOR_ADDRESS="invalid",
+                    MR_WORKER_ADVERTISED_ADDRESS="invalid",
+                    MR_REDUCE_GROUP_DELAY=delay, MR_WORKER_DIR=str(root / name),
+                )
             return start(
                 name, worker_binary, plugin,
-                MR_LISTEN=listen, MR_ADVERTISE=listen, MR_COORDINATOR=coordinator_address,
+                MR_BIND_ADDRESS="" if case == "restart" else listen,
+                MR_WORKER_ADVERTISED_ADDRESS=listen, MR_COORDINATOR_ADDRESS=coordinator_address,
                 MR_REDUCE_GROUP_DELAY=delay, MR_WORKER_DIR=str(root / name),
             )
 
         try:
             begin = time.monotonic()
-            master, log = coordinator()
+            master, log = coordinator(input_file)
             slow_delay = "2ms" if case == "healthy" else "26ms"
             first, worker_log = worker("one", slow_delay)
             wait_for(log, "map 1/1")
             if case == "lost-map":
+                # The checkpoint names this mapper, but its HTTP server is gone.
                 first.kill()
                 first.wait()
             elif case == "restart":
+                # Leave the worker and checkpoint in place while replacing the coordinator.
                 time.sleep(0.4)
                 master.kill()
                 master.wait()
@@ -107,6 +126,7 @@ def run(coordinator_binary, worker_binary, plugin, case, speculate=False):
             assert {word: int(count) for word, count in lines} == Counter(words + words[:40])
             print(f"{case}: {elapsed:.2f}s, output verified", flush=True)
         finally:
+            # Stop any processes still running before removing the temporary directory.
             for process in processes:
                 if process.poll() is None:
                     process.kill()
@@ -114,15 +134,17 @@ def run(coordinator_binary, worker_binary, plugin, case, speculate=False):
 
 
 def main():
+    cases = ("lost-map", "restart", "healthy", "speculation")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("coordinator", type=Path)
     parser.add_argument("worker", type=Path)
     parser.add_argument("plugin", type=Path)
+    parser.add_argument("--case", choices=cases, action="append",
+                        help="run a specific scenario (repeat for several, omit for all)")
     args = parser.parse_args()
-    for case in ("lost-map", "restart", "healthy", "timeout-only", "speculation"):
+    for case in args.case or cases:
         run(
             args.coordinator.resolve(), args.worker.resolve(), args.plugin.resolve(), case,
-            speculate=case in ("healthy", "speculation"),
         )
 
 

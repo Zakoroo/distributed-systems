@@ -1,29 +1,16 @@
 package main
 
-//
-// start the coordinator process, which is implemented
-// in ../mr/coordinator.go
-//
-// go run mrcoordinator.go pg*.txt
-//
-// Please do not change this file.
-//
+import (
+	"errors"
+	"flag"
+	"log"
+	"os"
 
-import "6.5840/mr"
-import "time"
-import "os"
-import "fmt"
+	"6.5840/mr/coordinator"
+)
 
 func main() {
-	if len(os.Args) < 2 {
-		fmt.Fprintf(os.Stderr, "Usage: mrcoordinator inputfiles...\n")
-		os.Exit(1)
+	if err := coordinator.RunCoordinator(os.Args[1:]); err != nil && !errors.Is(err, flag.ErrHelp) {
+		log.Fatal(err)
 	}
-
-	m := mr.MakeCoordinator(os.Args[1:], 10)
-	for m.Done() == false {
-		time.Sleep(time.Second)
-	}
-
-	time.Sleep(time.Second)
 }

@@ -10,4 +10,3 @@ RUN go build -o /out/mrcoordinator ./main/mrcoordinator.go \
 FROM debian:bookworm-slim
 WORKDIR /app
 COPY --from=build /out/ /app/
-ENV MR_MODE=distributed

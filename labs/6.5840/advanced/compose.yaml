@@ -5,8 +5,8 @@ services:
       context: ..
       dockerfile: advanced/Dockerfile
     environment:
+      MR_BIND_ADDRESS: ":8080"
       MR_JOB_DIR: /state
-      MR_SPECULATE: ${MR_SPECULATE:-false}
     command:
       - /app/mrcoordinator
       - /app/inputs/pg-being_ernest.txt
@@ -18,21 +18,23 @@ services:
       - /app/inputs/pg-sherlock_holmes.txt
       - /app/inputs/pg-tom_sawyer.txt
     volumes:
+      # Only the coordinator gets persistent storage for state and final output.
       - coordinator-state:/state
   worker1:
     image: mradvanced:local
     depends_on: [coordinator]
     environment:
-      MR_COORDINATOR: coordinator:8080
-      MR_ADVERTISE: worker1:8081
+      MR_COORDINATOR_ADDRESS: coordinator:8080
+      # Other containers can reach this worker using its service name.
+      MR_WORKER_ADVERTISED_ADDRESS: worker1:8081
       MR_WORKER_DIR: /work
     command: [/app/mrworker, /app/wc.so]
   worker2:
     image: mradvanced:local
     depends_on: [coordinator]
     environment:
-      MR_COORDINATOR: coordinator:8080
-      MR_ADVERTISE: worker2:8081
+      MR_COORDINATOR_ADDRESS: coordinator:8080
+      MR_WORKER_ADVERTISED_ADDRESS: worker2:8081
       MR_WORKER_DIR: /work
       MR_REDUCE_GROUP_DELAY: ${MR_WORKER2_DELAY:-0s}
     command: [/app/mrworker, /app/wc.so]

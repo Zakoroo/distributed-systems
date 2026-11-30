@@ -1,4 +1,4 @@
-package mr
+package coordinator
 
 import (
 	"io/ioutil"
@@ -10,44 +10,48 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"6.5840/mr"
+	checkpointfile "6.5840/mr/internal/checkpoint"
+	"6.5840/mr/internal/transport"
 )
 
-func newTestCoordinator(t *testing.T, count int) *distributedCoordinator {
+func newTestCoordinator(t *testing.T, count int) *Coordinator {
 	t.Helper()
 	root := t.TempDir()
 	input := filepath.Join(root, "input.txt")
 	if err := ioutil.WriteFile(input, []byte("one two"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	c, err := openDistributedCoordinator(filepath.Join(root, "job"), []string{input}, count, true, nil)
+	c, err := openCoordinator(filepath.Join(root, "job"), []string{input}, count, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return c
 }
 
-func fetchTest(t *testing.T, c *distributedCoordinator, worker string) DistributedAssignment {
+func fetchTest(t *testing.T, c *Coordinator, worker string) mr.Assignment {
 	t.Helper()
-	var result DistributedAssignment
-	key, err := token()
+	var result mr.Assignment
+	key, err := transport.NewToken()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := c.Fetch(&FetchArgs{Worker: worker, RequestID: key}, &result); err != nil {
+	if err := c.Fetch(&mr.FetchArgs{Worker: worker, RequestID: key}, &result); err != nil {
 		t.Fatal(err)
 	}
 	return result
 }
 
-func submitTest(t *testing.T, c *distributedCoordinator, attempt Attempt, accepted bool) {
+func submitTest(t *testing.T, c *Coordinator, attempt mr.Attempt, accepted bool) {
 	t.Helper()
-	var reply SubmitReply
-	if err := c.Submit(&SubmitArgs{Attempt: attempt}, &reply); err != nil || reply.Accepted != accepted {
+	var reply mr.SubmitReply
+	if err := c.Submit(&mr.SubmitArgs{Attempt: attempt}, &reply); err != nil || reply.Accepted != accepted {
 		t.Fatalf("submit %+v: accepted %v, error %v", attempt, reply.Accepted, err)
 	}
 }
 
-func uploadTest(t *testing.T, c *distributedCoordinator, a Attempt, body string) {
+func uploadTest(t *testing.T, c *Coordinator, a mr.Attempt, body string) {
 	t.Helper()
 	request := httptest.NewRequest(http.MethodPut, "/output?id=0&token="+a.Token+"&worker="+url.QueryEscape(a.Worker), strings.NewReader(body))
 	output := httptest.NewRecorder()
@@ -67,15 +71,15 @@ func TestRestart(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			c := newTestCoordinator(t, 1)
 			a := fetchTest(t, c, "127.0.0.1:1")
-			resumed, err := openDistributedCoordinator(c.dir, nil, 0, false, nil)
+			resumed, err := openCoordinator(c.dir, nil, 0, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
-			var repeated DistributedAssignment
-			if err := resumed.Fetch(&FetchArgs{Worker: a.Attempt.Worker, RequestID: a.Attempt.RequestID}, &repeated); err != nil || repeated.Attempt.Token != a.Attempt.Token {
+			var repeated mr.Assignment
+			if err := resumed.Fetch(&mr.FetchArgs{Worker: a.Attempt.Worker, RequestID: a.Attempt.RequestID}, &repeated); err != nil || repeated.Attempt.Token != a.Attempt.Token {
 				t.Fatalf("retry after a lost fetch reply failed to recover its assignment: %+v, %v", repeated, err)
 			}
-			if fetchTest(t, resumed, "127.0.0.1:2").Action != Wait {
+			if fetchTest(t, resumed, "127.0.0.1:2").Action != mr.Wait {
 				t.Fatal("restart duplicated a live map")
 			}
 			submitTest(t, resumed, a.Attempt, true)
@@ -87,19 +91,19 @@ func TestRestart(t *testing.T) {
 				t.Fatal(err)
 			}
 			if renamed {
-				if err := os.Rename(resumed.upload(reduce.Attempt), resumed.output(0)); err != nil {
+				if err := os.Rename(resumed.stagedUploadPath(reduce.Attempt), resumed.finalOutputPath(0)); err != nil {
 					t.Fatal(err)
 				}
 			}
-			finished, err := openDistributedCoordinator(c.dir, nil, 0, false, nil)
+			finished, err := openCoordinator(c.dir, nil, 0, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
 			submitTest(t, finished, reduce.Attempt, true)
-			if fetchTest(t, finished, "127.0.0.1:2").Action != Exit {
+			if fetchTest(t, finished, "127.0.0.1:2").Action != mr.Exit {
 				t.Fatal("recovered job did not finish")
 			}
-			output, err := ioutil.ReadFile(finished.output(0))
+			output, err := ioutil.ReadFile(finished.finalOutputPath(0))
 			if err != nil || string(output) != "one 1\n" {
 				t.Fatalf("unexpected output %q: %v", output, err)
 			}
@@ -110,11 +114,14 @@ func TestRestart(t *testing.T) {
 // TestCorruptCheckpointDoesNotStartOver protects existing work on a bad restart.
 func TestCorruptCheckpointDoesNotStartOver(t *testing.T) {
 	c := newTestCoordinator(t, 1)
-	bad := []byte(`{"Version":1,"Inputs":[]}`)
-	if err := ioutil.WriteFile(c.checkpointPath(), bad, 0600); err != nil {
+	if err := checkpointfile.Save(c.checkpointPath(), checkpoint{}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := openDistributedCoordinator(c.dir, c.state.Inputs, 1, false, nil); err == nil {
+	bad, err := ioutil.ReadFile(c.checkpointPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := openCoordinator(c.dir, c.state.Inputs, 1, nil); err == nil {
 		t.Fatal("invalid checkpoint accepted")
 	}
 	saved, err := ioutil.ReadFile(c.checkpointPath())
@@ -130,25 +137,25 @@ func TestMissingReissuesOnlyTheLostMap(t *testing.T) {
 	submitTest(t, c, old.Attempt, true)
 	first := fetchTest(t, c, "127.0.0.1:2")
 	second := fetchTest(t, c, "127.0.0.1:3")
-	args := &MissingArgs{Attempt: first.Attempt, MapID: 0, Source: first.Inputs[0]}
-	var failed MissingReply
+	args := &mr.MissingArgs{Attempt: first.Attempt, MapID: 0, Source: first.Inputs[0]}
+	var failed mr.MissingReply
 	if err := c.Missing(args, &failed); err != nil || !failed.Released {
 		t.Fatalf("missing partition was not released: %+v, %v", failed, err)
 	}
 	mapRetry := fetchTest(t, c, "127.0.0.1:2")
-	if mapRetry.Action != Map || mapRetry.Attempt.Task != old.Attempt.Task || mapRetry.Attempt.Token == old.Attempt.Token {
+	if mapRetry.Action != mr.Map || mapRetry.Attempt.TaskID != old.Attempt.TaskID || mapRetry.Attempt.Token == old.Attempt.Token {
 		t.Fatalf("expected a fresh map attempt, got %+v", mapRetry)
 	}
-	if assignment := fetchTest(t, c, "127.0.0.1:4"); assignment.Action != Wait {
+	if assignment := fetchTest(t, c, "127.0.0.1:4"); assignment.Action != mr.Wait {
 		t.Fatalf("duplicate recovery: %+v", assignment)
 	}
 	submitTest(t, c, old.Attempt, false)
-	if !c.state.current(second.Attempt) {
+	if !c.state.eligible(second.Attempt) {
 		t.Fatal("unaffected reducer lost its assignment")
 	}
 	submitTest(t, c, mapRetry.Attempt, true)
 	reduceRetry := fetchTest(t, c, "127.0.0.1:4")
-	if reduceRetry.Action != Reduce || reduceRetry.Attempt.Task != first.Attempt.Task || reduceRetry.Inputs[0].Token != mapRetry.Attempt.Token {
+	if reduceRetry.Action != mr.Reduce || reduceRetry.Attempt.TaskID != first.Attempt.TaskID || reduceRetry.Inputs[0].Token != mapRetry.Attempt.Token {
 		t.Fatalf("expected reducer to use replacement map: %+v", reduceRetry)
 	}
 }
@@ -162,28 +169,28 @@ func TestSpeculationPrefersTheLongestSlowAttempt(t *testing.T) {
 	c.reduceRates = []float64{90, 100}
 	first := fetchTest(t, c, "127.0.0.1:1")
 	second := fetchTest(t, c, "127.0.0.1:2")
-	for _, a := range []DistributedAssignment{first, second} {
-		p := ProgressArgs{Attempt: a.Attempt, Groups: 20, Total: 100, Elapsed: 2 * time.Second}
-		if a.Attempt.Task == second.Attempt.Task {
-			p.Total = 200
+	for _, a := range []mr.Assignment{first, second} {
+		p := mr.ProgressArgs{Attempt: a.Attempt, CompletedIncrements: 20, TotalIncrements: 100, Elapsed: 2 * time.Second}
+		if a.Attempt.TaskID == second.Attempt.TaskID {
+			p.TotalIncrements = 200
 		}
 		if err := c.Progress(&p, &struct{}{}); err != nil {
 			t.Fatal(err)
 		}
 	}
 	third := fetchTest(t, c, "127.0.0.1:3")
-	if third.Attempt.Task != 2 {
+	if third.Attempt.TaskID != 2 {
 		t.Fatalf("ordinary task was skipped: %+v", third)
 	}
-	p := ProgressArgs{Attempt: third.Attempt, Groups: 180, Total: 500, Elapsed: 2 * time.Second}
+	p := mr.ProgressArgs{Attempt: third.Attempt, CompletedIncrements: 180, TotalIncrements: 500, Elapsed: 2 * time.Second}
 	if err := c.Progress(&p, &struct{}{}); err != nil {
 		t.Fatal(err)
 	}
 	copy := fetchTest(t, c, "127.0.0.1:4")
-	if copy.Action != Reduce || copy.Attempt.Task != second.Attempt.Task || copy.Attempt.Token == second.Attempt.Token {
+	if copy.Action != mr.Reduce || copy.Attempt.TaskID != second.Attempt.TaskID || copy.Attempt.Token == second.Attempt.Token {
 		t.Fatalf("expected a backup for the longest slow task, got %+v", copy)
 	}
-	if !c.state.current(second.Attempt) || fetchTest(t, c, "127.0.0.1:5").Action != Wait {
+	if !c.state.eligible(second.Attempt) || fetchTest(t, c, "127.0.0.1:5").Action != mr.Wait {
 		t.Fatal("speculation displaced the original or exceeded its cap")
 	}
 }

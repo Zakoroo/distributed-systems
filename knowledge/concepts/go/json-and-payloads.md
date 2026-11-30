@@ -8,18 +8,29 @@ looks like `[{"id":1},{"id":2}]`.
 
 Go's `encoding/json` maps Go values to JSON with `Marshal`, and reads JSON with
 `Unmarshal` or a streaming `Decoder`. Encoding and decoding can return errors.
-Struct field tags choose property names:
+## Struct tags
+
+A struct tag is the string after a field's type, usually written in backticks.
+Packages can read that string as metadata. The `json` tag tells
+`encoding/json` how to encode and decode the field.
 
 ```go
 type subscriptionResponse struct {
     ID uint `json:"id"`
+    LocalNote string `json:"-"`
 }
 ```
+
+Encoding a response with ID 1 produces `{"id":1}`. The Go field is still
+called `ID`. The dash tells the JSON package to skip `LocalNote` when writing
+or reading JSON.
 
 The field name must be exported for the encoder to include it. The tag controls
 its JSON spelling, not Go access visibility. This does not require exposing a
 service's internal fields: construct a separate response value containing only
 what the client should receive. The response type itself can stay private.
+
+## Maps and byte payloads
 
 A `map[string]any` is another way to build a response value: the keys name the
 JSON properties, while `any` allows their values to have different Go types.

@@ -22,5 +22,5 @@ without depending on the current application design.
 
 7. [Context and cancellation](context-and-cancellation.md): deadlines and
    cooperative stopping.
-8. [JSON and byte payloads](json-and-payloads.md): response encoding, field tags,
+8. [JSON and byte payloads](json-and-payloads.md): response encoding, struct tags,
    private service state, and base64 data.
