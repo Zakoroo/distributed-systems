@@ -10,6 +10,7 @@ import (
 	"log"
 	"net/rpc"
 	"os"
+	"path/filepath"
 	"sort"
 	"time"
 )
@@ -44,6 +45,11 @@ func ihash(key string) int {
 // assignment after its files are closed. It returns on an exit reply or a fetch
 // transport failure.
 func Worker(mapf func(string, string) []KeyValue, reducef func(string, []string) string) {
+	WorkerWithSlowdown(mapf, reducef, 0)
+}
+
+// WorkerWithSlowdown pauses before each map or reduce assignment for a demo.
+func WorkerWithSlowdown(mapf func(string, string) []KeyValue, reducef func(string, []string) string, seconds int) {
 	const pollInterval = 200 * time.Millisecond
 	for {
 		var reply FetchTaskReply
@@ -57,6 +63,7 @@ func Worker(mapf func(string, string) []KeyValue, reducef func(string, []string)
 		}
 		task := reply.Task
 		assignment := task.Assignment
+		attempt := filepath.Base(assignment.Dir)
 		var err error
 		switch assignment.Objective {
 		case ObjectiveWait:
@@ -64,20 +71,37 @@ func Worker(mapf func(string, string) []KeyValue, reducef func(string, []string)
 			continue
 		case ObjectiveExit:
 			return
-		case ObjectiveMap:
-			err = runMap(task, mapf)
-		case ObjectiveReduce:
-			err = runReduce(task, reducef)
+		case ObjectiveMap, ObjectiveReduce:
+			log.Printf("received %s task %d (attempt %s)", assignment.Objective, assignment.ID, attempt)
+			countDown(assignment, seconds)
+			if assignment.Objective == ObjectiveMap {
+				err = runMap(task, mapf)
+			} else {
+				err = runReduce(task, reducef)
+			}
 		}
 		if err != nil {
 			log.Printf("run %s task %d: %v", assignment.Objective, assignment.ID, err)
 			continue
 		}
 
+		log.Printf("submitting %s task %d (attempt %s)", assignment.Objective, assignment.ID, attempt)
 		var submitted SubmitTaskReply
 		if err := call("Coordinator.SubmitTask", &assignment, &submitted); err != nil {
-			log.Printf("submit %s task %d: %v", assignment.Objective, assignment.ID, err)
+			log.Printf("submission outcome unknown for %s task %d (attempt %s): %v", assignment.Objective, assignment.ID, attempt, err)
+		} else if submitted.Accepted {
+			log.Printf("submission accepted for %s task %d (attempt %s)", assignment.Objective, assignment.ID, attempt)
+		} else {
+			log.Printf("submission rejected for %s task %d (attempt %s)", assignment.Objective, assignment.ID, attempt)
 		}
+	}
+}
+
+// countDown prints the remaining delay once per second.
+func countDown(assignment Assignment, seconds int) {
+	for remaining := seconds; remaining > 0; remaining-- {
+		time.Sleep(time.Second)
+		fmt.Printf("%s task %d starts in %d seconds\n", assignment.Objective, assignment.ID, remaining-1)
 	}
 }
 

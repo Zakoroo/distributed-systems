@@ -8,9 +8,9 @@ import (
 	"time"
 )
 
-// TestReduceRetryRejectsStaleSubmission verifies that only the current attempt
-// can publish reduce output. It checks cleanup both during and after the job.
-func TestReduceRetryRejectsStaleSubmission(t *testing.T) {
+// TestOriginalReduceCanWinAfterRetry verifies that the original can publish
+// after reassignment and that the retry cannot overwrite it. It checks cleanup both during and after the job.
+func TestOriginalReduceCanWinAfterRetry(t *testing.T) {
 	root := t.TempDir()
 	c := &Coordinator{workDir: filepath.Join(root, "job"), reduces: make([]taskState, 2)}
 	if err := os.Mkdir(c.workDir, 0700); err != nil {
@@ -24,33 +24,29 @@ func TestReduceRetryRejectsStaleSubmission(t *testing.T) {
 	if retry.Objective != ObjectiveReduce || retry.ID != original.ID || retry.Dir == original.Dir {
 		t.Fatalf("expected a new attempt for the same reduce task, got %+v then %+v", original, retry)
 	}
-	if err := ioutil.WriteFile(reduceOutput(original.Dir), []byte("stale"), 0600); err != nil {
+	if err := ioutil.WriteFile(reduceOutput(original.Dir), []byte("original"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := ioutil.WriteFile(reduceOutput(retry.Dir), []byte("current"), 0600); err != nil {
+	if err := ioutil.WriteFile(reduceOutput(retry.Dir), []byte("retry"), 0600); err != nil {
 		t.Fatal(err)
 	}
 
 	var rejected, accepted SubmitTaskReply
-	if err := c.SubmitTask(&original, &rejected); err != nil || rejected.Accepted || c.Done() {
-		t.Fatalf("expected stale submission to leave the job active, got accepted=%v err=%v done=%v", rejected.Accepted, err, c.Done())
+	if err := c.SubmitTask(&original, &accepted); err != nil || !accepted.Accepted || c.Done() {
+		t.Fatalf("expected original submission to win, got accepted=%v err=%v done=%v", accepted.Accepted, err, c.Done())
 	}
-	outputPath := filepath.Join(root, "mr-out-0")
-	if _, err := os.Stat(outputPath); !os.IsNotExist(err) {
-		t.Fatalf("stale submission published output, stat error = %v", err)
+	if err := c.SubmitTask(&retry, &rejected); err != nil || rejected.Accepted {
+		t.Fatalf("expected retry to be rejected after publication, got accepted=%v err=%v", rejected.Accepted, err)
 	}
-	if err := c.SubmitTask(&retry, &accepted); err != nil || !accepted.Accepted || c.Done() {
-		t.Fatalf("expected accepted output with the job still active, got accepted=%v err=%v done=%v", accepted.Accepted, err, c.Done())
+	output, err := ioutil.ReadFile(filepath.Join(root, "mr-out-0"))
+	if err != nil || string(output) != "original" {
+		t.Fatalf("expected original output, got %q, err = %v", output, err)
 	}
-	output, err := ioutil.ReadFile(outputPath)
-	if err != nil || string(output) != "current" {
-		t.Fatalf("expected current output, got %q, err = %v", output, err)
+	if _, err := os.Stat(original.Dir); !os.IsNotExist(err) {
+		t.Fatalf("winning attempt directory should be gone, stat error = %v", err)
 	}
-	if _, err := os.Stat(retry.Dir); !os.IsNotExist(err) {
-		t.Fatalf("published attempt directory should be gone before job completion, stat error = %v", err)
-	}
-	if _, err := os.Stat(original.Dir); err != nil {
-		t.Fatalf("stale attempt directory should still exist before job completion: %v", err)
+	if _, err := os.Stat(retry.Dir); err != nil {
+		t.Fatalf("retry directory should still exist before job completion: %v", err)
 	}
 
 	last := fetchForTest(t, c).Assignment

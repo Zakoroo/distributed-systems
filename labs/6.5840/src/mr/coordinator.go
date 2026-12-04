@@ -18,9 +18,9 @@ import (
 const taskTimeout = 10 * time.Second
 
 type taskState struct {
-	attemptDir string
-	deadline   time.Time
-	done       bool
+	attemptDirs map[string]bool
+	deadline    time.Time
+	done        bool
 }
 
 type Coordinator struct {
@@ -115,10 +115,12 @@ func (c *Coordinator) FetchTask(_ *FetchTaskArgs, reply *FetchTaskReply) error {
 			event = err.Error()
 			return err
 		}
-		if state.attemptDir != "" {
+		if state.attemptDirs == nil {
+			state.attemptDirs = make(map[string]bool)
+		} else {
 			event = fmt.Sprintf("reassigned %s task %d after its deadline", objective, id)
 		}
-		state.attemptDir = dir
+		state.attemptDirs[dir] = true
 		state.deadline = time.Now().Add(taskTimeout)
 
 		task := Task{Assignment: Assignment{Objective: objective, ID: id, Dir: dir}}
@@ -138,7 +140,7 @@ func (c *Coordinator) FetchTask(_ *FetchTaskArgs, reply *FetchTaskReply) error {
 	return nil
 }
 
-// SubmitTask publishes output only for the current assignment. A stale or
+// SubmitTask publishes the first valid output for a task. A stale or
 // duplicate submission leaves Accepted false.
 // For maps, it renames the staging directory to map-N inside the job directory.
 // For reduces, it renames the staged output file to mr-out-N beside the job directory.
@@ -157,12 +159,12 @@ func (c *Coordinator) SubmitTask(args *Assignment, reply *SubmitTaskReply) error
 		return nil
 	}
 	state := &tasks[args.ID]
-	if state.done || state.attemptDir != args.Dir {
+	if state.done || !state.attemptDirs[args.Dir] {
 		return nil
 	}
 
 	// Keep the attempt check, rename, and completion under the same lock.
-	staged, published := state.attemptDir, c.mapOutput(args.ID)
+	staged, published := args.Dir, c.mapOutput(args.ID)
 	if objective == ObjectiveReduce {
 		staged = reduceOutput(staged)
 		published = filepath.Join(filepath.Dir(c.workDir), fmt.Sprintf("mr-out-%d", args.ID))
@@ -173,10 +175,11 @@ func (c *Coordinator) SubmitTask(args *Assignment, reply *SubmitTaskReply) error
 		return err
 	}
 	state.done = true
+	state.attemptDirs = nil
 	reply.Accepted = true
 
 	if objective == ObjectiveReduce {
-		cleanupDir := state.attemptDir
+		cleanupDir := args.Dir
 		if allDone(c.reduces) {
 			cleanupDir = c.workDir
 		}

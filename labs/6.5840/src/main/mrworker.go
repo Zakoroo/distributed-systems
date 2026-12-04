@@ -7,7 +7,7 @@ package main
 //
 // go run mrworker.go wc.so
 //
-// Please do not change this file.
+// For a timeout demonstration, pass --slowdown=N after the plugin path.
 //
 
 import (
@@ -15,19 +15,30 @@ import (
 	"log"
 	"os"
 	"plugin"
+	"strconv"
+	"strings"
 
 	"6.5840/mr"
 )
 
 func main() {
-	if len(os.Args) != 2 {
-		fmt.Fprintf(os.Stderr, "Usage: mrworker xxx.so\n")
+	if len(os.Args) < 2 || len(os.Args) > 3 {
+		fmt.Fprintln(os.Stderr, "Usage: mrworker xxx.so [--slowdown=N]")
 		os.Exit(1)
+	}
+	seconds := 0
+	if len(os.Args) == 3 {
+		value := strings.TrimPrefix(os.Args[2], "--slowdown=")
+		var err error
+		seconds, err = strconv.Atoi(value)
+		if value == os.Args[2] || err != nil || seconds < 0 {
+			log.Fatal("expected --slowdown=N with a nonnegative number of seconds")
+		}
 	}
 
 	mapf, reducef := loadPlugin(os.Args[1])
 
-	mr.Worker(mapf, reducef)
+	mr.WorkerWithSlowdown(mapf, reducef, seconds)
 }
 
 // load the application Map and Reduce functions
