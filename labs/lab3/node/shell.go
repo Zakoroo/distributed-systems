@@ -1,4 +1,4 @@
-package cmd
+package node
 
 import (
 	"io"
@@ -8,7 +8,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-func startShell(rl *readline.Instance) {
+func (n *Node) StartShell(rl *readline.Instance) {
 	shellCmd := &cobra.Command{
 		Use:          "",
 		SilenceUsage: true,
@@ -20,21 +20,21 @@ func startShell(rl *readline.Instance) {
 		Use:     "PrintState",
 		Aliases: []string{"printstate"},
 		Args:    cobra.NoArgs,
-		RunE:    printState,
+		RunE:    n.printState,
 	}
 
 	lookupCmd := &cobra.Command{
 		Use:     "Lookup <filename>",
 		Aliases: []string{"lookup"},
 		Args:    cobra.ExactArgs(1),
-		RunE:    lookup,
+		RunE:    n.lookup,
 	}
 
 	storeFileCmd := &cobra.Command{
 		Use:     "StoreFile <filename>",
 		Aliases: []string{"storefile"},
 		Args:    cobra.ExactArgs(1),
-		RunE:    storeFile,
+		RunE:    n.storeFile,
 	}
 
 	shellCmd.AddCommand(
@@ -66,19 +66,19 @@ func startShell(rl *readline.Instance) {
 	}
 }
 
-func printState(cmd *cobra.Command, args []string) error {
+func (n *Node) printState(cmd *cobra.Command, args []string) error {
 	// TODO
 	cmd.Println("Not implemented!")
 	return nil
 }
 
-func lookup(cmd *cobra.Command, args []string) error {
+func (n *Node) lookup(cmd *cobra.Command, args []string) error {
 	// TODO
 	cmd.Println("Not implemented!")
 	return nil
 }
 
-func storeFile(cmd *cobra.Command, args []string) error {
+func (n *Node) storeFile(cmd *cobra.Command, args []string) error {
 	// TODO
 	cmd.Println("Not implemented!")
 	return nil

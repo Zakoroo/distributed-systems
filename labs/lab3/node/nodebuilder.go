@@ -53,7 +53,7 @@ func (nb *NodeBulider) SetMetric(metric string, value any) *NodeBulider {
 
 func (nb *NodeBulider) Build() *Node {
 	if nb.r <= 0 {
-		nb.r = 10
+		nb.r = 1
 	}
 	if nb.stabilizeInterval <= 0 {
 		nb.stabilizeInterval = time.Second

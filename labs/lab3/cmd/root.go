@@ -92,7 +92,7 @@ func runNode(_ *cobra.Command, _ []string) error {
 	}()
 
 	// Start interactive shell
-	startShell(rl)
+	n.StartShell(rl)
 	return nil
 }
 
