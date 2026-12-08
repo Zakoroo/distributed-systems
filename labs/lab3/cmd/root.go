@@ -78,7 +78,7 @@ func runNode(_ *cobra.Command, _ []string) error {
 	log.Println("[setup] starting server ...")
 	go func() {
 		if err := n.Run(); err != nil {
-			log.Fatalf("[setup] unexpected failure in node sever: %v")
+			log.Fatalf("[setup] unexpected failure in node sever: %v", err)
 		}
 	}()
 
