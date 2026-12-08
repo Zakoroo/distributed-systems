@@ -5,4 +5,5 @@ use (
 	./httpserver
 	./labs/6.5840/src
 	./labs/lab1
+	./labs/lab3
 )
