@@ -35,15 +35,15 @@ For project coordination, use [agent guidance](../AGENTS.md) and the
 
 ## Labs
 
-There are four labs; the first three are mandatory. Lab 1 instructions are
-available; instructions for Labs 2–4 are pending. Keep supplied instructions
+There are four labs and the first three are mandatory. Lab 1 and Lab 3
+instructions are available. Keep supplied instructions
 beside the corresponding lab and link them here.
 
 | Lab | Implementation | Notes | Official instructions |
 | --- | --- | --- | --- |
 | 1 | [Lab 1](../labs/lab1) | [Design](../labs/lab1/docs/DESIGN.md), [agent guide](../labs/lab1/AGENTS.md) | [Instructions (PDF)](../labs/lab1/docs/lab1_instructions.pdf) |
 | 2 | [Lab 2](../labs/lab2) (placeholder) | None yet | Pending |
-| 3 | [Lab 3](../labs/lab3) (placeholder) | None yet | Pending |
+| 3 | [Lab 3](../labs/lab3) (Chord scaffold) | [Chord paper (PDF)](../labs/lab3/docs/chord-ton.pdf) | [Instructions (PDF)](../labs/lab3/docs/Lab%203_%20Instructions.pdf) |
 | 4 | [Lab 4](../labs/lab4) (placeholder) | None yet | Pending |
 
 The [6.5840 MapReduce design](../labs/6.5840/docs/MAPREDUCE.md) covers the

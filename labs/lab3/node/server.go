@@ -23,7 +23,7 @@ func (n *Node) Run() error {
 	defer listener.Close()
 
 	server := rpc.NewServer()
-	if err := server.RegisterName("NodeRPC", (*NodeRPC)(n)); err != nil {
+	if err := server.RegisterName(rpcServiceName, (*NodeRPC)(n)); err != nil {
 		return err
 	}
 

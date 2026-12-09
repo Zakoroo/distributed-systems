@@ -35,7 +35,9 @@ is permitted provided the students understand the resulting work.
 - `httpserver/`: the reusable HTTP transport/router module. It owns middleware
   composition and configurable request admission, with no dependency on any lab.
   Handlers use `func(*http.Request) *http.Response`; admission stays in the server.
-- `labs/lab2/`, `labs/lab3/`, `labs/lab4/`: currently placeholders for later labs.
+- `labs/lab3/`: a Chord node scaffold with an interactive shell and TCP Ping RPC.
+  See the [Lab 3 instructions](labs/lab3/docs/Lab%203_%20Instructions.pdf).
+- `labs/lab2/`, `labs/lab4/`: currently placeholders for later labs.
 - `concurrent/`: a reusable Go module containing file access utilities,
   `locks.LockMap[K]` keyed read/write locking, and semaphores. Changes here may
   affect multiple labs. File policy belongs to callers, not the generic locker
@@ -50,7 +52,8 @@ is permitted provided the students understand the resulting work.
 - [Backlog](BACKLOG.md): shared ideas and selected work, editable by humans and
   agents.
 
-Lab 1 instructions are available; instructions for Labs 2–4 are still pending.
+Lab 1 and Lab 3 instructions are available. Instructions for Labs 2 and 4 are
+still pending.
 Do not invent assignment requirements, grading criteria, or restrictions that
 have not been provided. Changes to shared code used by Lab 1 must also preserve
 its constraints: raw `net` networking, at most 10 active request handlers, and
@@ -88,25 +91,24 @@ atomic file updates. See the Lab 1 guide for details and the long-polling except
 
 ## Go development and verification
 
-The current modules are `concurrent/`, `httpserver/`, and `labs/lab1/`. Use the Go
-version declared in their `go.mod` files. The root `go.work` is ignored by Git;
-a local copy may already exist. If absent, create one from the repository root with:
+Use the Go version declared in each module's `go.mod`. The checked-in
+`go.work` includes the shared modules, Labs 1 and 3, and the imported 6.5840
+exercises. If it is absent, create it from the repository root with:
 
 ```sh
-go work init ./concurrent ./httpserver ./labs/lab1
+go work init ./concurrent ./httpserver ./labs/lab1 ./labs/lab3 ./labs/6.5840/src
 ```
 
-Preserve an existing workspace configuration. If it predates the server
-extraction, add the shared module with `go work use ./httpserver`. Add future lab
-modules when they actually contain a `go.mod` file.
+Preserve an existing workspace configuration. Add future lab modules with
+`go work use` once they contain a `go.mod` file.
 
 - Format changed Go files with `gofmt`.
 - Run checks for affected modules and their consumers. For the current modules,
   run these commands from the repository root with the workspace configured:
 
   ```sh
-  go test ./httpserver/... ./labs/lab1/... ./concurrent/...
-  go vet ./httpserver/... ./labs/lab1/... ./concurrent/...
+  go test ./httpserver/... ./labs/lab1/... ./labs/lab3/... ./concurrent/...
+  go vet ./httpserver/... ./labs/lab1/... ./labs/lab3/... ./concurrent/...
   ```
 
 - Use race detection and focused concurrency checks when changing synchronization

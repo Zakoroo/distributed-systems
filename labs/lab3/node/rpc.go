@@ -2,12 +2,18 @@ package node
 
 import (
 	"errors"
+	"log"
 	"net"
 	"net/rpc"
 	"time"
 )
 
-func (n *Node) call(address string, method string, request any, reply any) error {
+const rpcServiceName = "NodeRPC"
+
+// NodeRPC exposes the node's RPC methods through a separate method set.
+type NodeRPC Node
+
+func callRPC(address, method string, request, reply any) error {
 	if method == "" {
 		return errors.New("invalid RPC call")
 	}
@@ -20,17 +26,17 @@ func (n *Node) call(address string, method string, request any, reply any) error
 	client := rpc.NewClient(conn)
 	defer client.Close()
 
-	done := make(chan *rpc.Call, 1)
-	rpcCall := client.Go(method, request, reply, done)
+	rpcCall := client.Go(method, request, reply, nil)
 	select {
-	case <-done:
-		return rpcCall.Error
+	case completed := <-rpcCall.Done:
+		return completed.Error
 	case <-time.After(timeout):
 		return errors.New("rpc timeout")
 	}
 }
 
-// Ping another node assuming it serving the rp
+// Ping replies to a peer's liveness check.
 func (n *NodeRPC) Ping(_ *struct{}, _ *struct{}) error {
+	log.Println("Ping received!")
 	return nil
 }

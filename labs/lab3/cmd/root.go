@@ -47,7 +47,6 @@ func validateFlags(_ *cobra.Command, _ []string) error {
 }
 
 func runNode(_ *cobra.Command, _ []string) error {
-	// Initialize interactive command reader
 	log.Println("[setup] launching interactive CLI ...")
 	rl, err := readline.New("chord> ")
 	if err != nil {
@@ -58,14 +57,12 @@ func runNode(_ *cobra.Command, _ []string) error {
 	// Route logging to readline
 	log.SetOutput(rl.Stderr())
 
-	// Create a new node builder
 	log.Println("[setup] initializing node ...")
 	builder, err := node.New(fmt.Sprintf("%s:%d", addr, port), id)
 	if err != nil {
 		return err
 	}
 
-	// Build the node using the node builder
 	n := builder.
 		SetMetric("r", successors).
 		SetMetric("ts", ts).
@@ -73,7 +70,6 @@ func runNode(_ *cobra.Command, _ []string) error {
 		SetMetric("tcp", tcp).
 		Build()
 
-	// Start the node in separate go routine
 	log.Println("[setup] starting server ...")
 	go func() {
 		if err := n.Run(); err != nil {
@@ -81,7 +77,6 @@ func runNode(_ *cobra.Command, _ []string) error {
 		}
 	}()
 
-	// Start interactive shell
 	n.StartShell(rl)
 	return nil
 }

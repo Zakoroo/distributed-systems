@@ -9,7 +9,8 @@ understands and can explain the implementation.
 | Path | Purpose |
 | --- | --- |
 | [labs/lab1](labs/lab1/README.md) | HTTP file server and small pub-sub broker; build, run, and curl examples. |
-| `labs/lab2/`, `labs/lab3/`, `labs/lab4/` | Placeholders for later assignments. |
+| [labs/lab3](labs/lab3/) | Chord node scaffold with an interactive shell and TCP Ping RPC. |
+| `labs/lab2/`, `labs/lab4/` | Placeholders for later assignments. |
 | [httpserver](httpserver/) | Reusable HTTP transport, routing, and middleware composition over TCP. |
 | [concurrent](concurrent/) | Reusable file-access, keyed-lock, and semaphore utilities. |
 | [knowledge](knowledge/README.md) | Beginner concept notes, diagrams, lab learning maps, and design decisions. |
@@ -21,19 +22,16 @@ Install a Go toolchain compatible with the module files, currently **Go 1.27.3 o
 newer**. The client examples also require **curl**. Check your installations with
 `go version` and `curl --version`.
 
-From the repository root, create or update the local Go workspace:
+The checked-in `go.work` connects the modules. If you use a custom workspace,
+include the lab and shared modules from the repository root:
 
 ```sh
 if [ ! -f go.work ]; then
-    go work init ./concurrent ./httpserver ./labs/lab1
+    go work init ./concurrent ./httpserver ./labs/lab1 ./labs/lab3
 else
-    go work use ./concurrent ./httpserver ./labs/lab1
+    go work use ./concurrent ./httpserver ./labs/lab1 ./labs/lab3
 fi
 ```
-
-`go.work` is intentionally ignored by Git, so each checkout needs this setup.
-It connects the local modules; run it before building or testing. An existing
-workspace keeps its other module entries.
 
 ## Run Lab 1
 
@@ -54,12 +52,12 @@ Use **Ctrl+C** in the server terminal to stop it.
 Run these commands from the **repository root**, with the workspace configured:
 
 ```sh
-go test -race ./httpserver/... ./labs/lab1/... ./concurrent/...
-go vet ./httpserver/... ./labs/lab1/... ./concurrent/...
+go test -race ./httpserver/... ./labs/lab1/... ./labs/lab3/... ./concurrent/...
+go vet ./httpserver/... ./labs/lab1/... ./labs/lab3/... ./concurrent/...
 ```
 
 The repository has multiple modules and no root `go.mod`, so the explicit paths
-select the current modules. Format changed Go files with `gofmt`.
+select the lab and shared modules. Format changed Go files with `gofmt`.
 
 ## Learn and contribute
 
