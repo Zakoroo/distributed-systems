@@ -1,8 +1,8 @@
 package node
 
 import (
-	"crypto/sha1"
 	"math/big"
+	"slices"
 	"strconv"
 	"time"
 )
@@ -16,7 +16,7 @@ type NodeBulider struct {
 func New(address string, id string) (*NodeBulider, error) {
 	var nodeID *big.Int
 	if id == "" {
-		nodeID = hashString(address)
+		nodeID = HashString(address)
 	} else {
 		value, err := strconv.ParseInt(id, 10, 64)
 		if err != nil {
@@ -25,11 +25,6 @@ func New(address string, id string) (*NodeBulider, error) {
 		nodeID = big.NewInt(value)
 	}
 	return &NodeBulider{NodeRef: NodeRef{Address: address, ID: nodeID}}, nil
-}
-
-func hashString(input string) *big.Int {
-	digest := sha1.Sum([]byte(input))
-	return new(big.Int).SetBytes(digest[:])
 }
 
 func (nb *NodeBulider) SetMetric(metric string, value any) *NodeBulider {
@@ -42,11 +37,11 @@ func (nb *NodeBulider) SetMetric(metric string, value any) *NodeBulider {
 	case "r":
 		nb.r = v
 	case "ts":
-		nb.stabilizeInterval = time.Duration(v)
+		nb.stabilizeInterval = time.Duration(v) * time.Millisecond
 	case "tff":
-		nb.fixFingersInterval = time.Duration(v)
+		nb.fixFingersInterval = time.Duration(v) * time.Millisecond
 	case "tcp":
-		nb.checkPredecessorInterval = time.Duration(v)
+		nb.checkPredecessorInterval = time.Duration(v) * time.Millisecond
 	}
 	return nb
 }
@@ -68,8 +63,8 @@ func (nb *NodeBulider) Build() *Node {
 	return &Node{
 		NodeMetrics: nb.NodeMetrics,
 		SelfRef:     nb.NodeRef,
-		Successors:  append(make([]NodeRef, nb.r), nb.NodeRef),
-		FingerTable: make([]NodeRef, sha1.Size*8),
+		Successors:  slices.Repeat([]NodeRef{nb.NodeRef}, nb.r),
+		FingerTable: slices.Repeat([]NodeRef{nb.NodeRef}, m),
 		Files:       make(map[string]string),
 	}
 }

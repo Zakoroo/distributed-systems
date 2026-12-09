@@ -3,6 +3,8 @@ package cmd
 import (
 	"fmt"
 	"log"
+	"net"
+	"strconv"
 
 	"github.com/Zakoroo/distributed-systems/labs/lab3/node"
 	"github.com/ergochat/readline"
@@ -12,6 +14,8 @@ import (
 var (
 	addr       string
 	port       int
+	ja         string
+	jp         int
 	ts         int
 	tff        int
 	tcp        int
@@ -58,7 +62,7 @@ func runNode(_ *cobra.Command, _ []string) error {
 	log.SetOutput(rl.Stderr())
 
 	log.Println("[setup] initializing node ...")
-	builder, err := node.New(fmt.Sprintf("%s:%d", addr, port), id)
+	builder, err := node.New(net.JoinHostPort(addr, strconv.Itoa(port)), id)
 	if err != nil {
 		return err
 	}
@@ -70,10 +74,22 @@ func runNode(_ *cobra.Command, _ []string) error {
 		SetMetric("tcp", tcp).
 		Build()
 
+	if ja != "" || jp != 0 {
+		log.Println("[setup] joining chord ...")
+		joinAddress := net.JoinHostPort(ja, strconv.Itoa(jp))
+		if err := node.ValidateBind(joinAddress); err != nil {
+			return err
+		}
+		joinNode := node.NodeRef{Address: joinAddress, ID: node.HashString(joinAddress)}
+		if err := n.Join(joinNode); err != nil {
+			return err
+		}
+	}
+
 	log.Println("[setup] starting server ...")
 	go func() {
 		if err := n.Run(); err != nil {
-			log.Fatalf("[setup] unexpected failure in node sever: %v", err)
+			log.Fatalf("[setup] unexpected failure in node server: %v", err)
 		}
 	}()
 
@@ -91,8 +107,8 @@ func init() {
 	flags.StringVarP(&id, "id", "i", "", "Optional node ID override (defaults to SHA1 of ip:port)")
 
 	// Double-dash flags
-	flags.String("ja", "", "IP address of an existing Chord node to join")
-	flags.Int("jp", 0, "Port of an existing Chord node to join")
+	flags.StringVar(&ja, "ja", "", "IP address of an existing Chord node to join")
+	flags.IntVar(&jp, "jp", 0, "Port of an existing Chord node to join")
 	flags.IntVar(&ts, "ts", 1000, "Time in ms between stabilize calls [1, 60000]")
 	flags.IntVar(&tff, "tff", 1000, "Time in ms between fix_fingers calls [1, 60000]")
 	flags.IntVar(&tcp, "tcp", 1000, "Time in ms between check_predecessor calls [1, 60000]")

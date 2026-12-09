@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/rpc"
 	"strconv"
+	"time"
 )
 
 func (n *Node) Run() error {
@@ -13,7 +14,7 @@ func (n *Node) Run() error {
 		return errors.New("node run (invariant violation)")
 	}
 	if err := ValidateBind(n.SelfRef.Address); err != nil {
-		return fmt.Errorf("nod run: %w", err)
+		return fmt.Errorf("node run: %w", err)
 	}
 
 	listener, err := net.Listen("tcp", n.SelfRef.Address)
@@ -27,8 +28,26 @@ func (n *Node) Run() error {
 		return err
 	}
 
+	done := make(chan struct{})
+	defer close(done)
+	go runPeriodically(done, n.stabilizeInterval, n.Stabilize)
+	go runPeriodically(done, n.fixFingersInterval, n.FixFingers)
+	go runPeriodically(done, n.checkPredecessorInterval, n.CheckPredecessor)
 	server.Accept(listener)
 	return nil
+}
+
+func runPeriodically(done <-chan struct{}, interval time.Duration, run func()) {
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ticker.C:
+			run()
+		case <-done:
+			return
+		}
+	}
 }
 
 func ValidateBind(address string) error {

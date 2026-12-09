@@ -2,9 +2,10 @@ package node
 
 import (
 	"errors"
-	"log"
+	"math/big"
 	"net"
 	"net/rpc"
+	"slices"
 	"time"
 )
 
@@ -23,20 +24,68 @@ func callRPC(address, method string, request, reply any) error {
 	if err != nil {
 		return err
 	}
+	if err := conn.SetDeadline(time.Now().Add(timeout)); err != nil {
+		conn.Close()
+		return err
+	}
 	client := rpc.NewClient(conn)
 	defer client.Close()
 
-	rpcCall := client.Go(method, request, reply, nil)
-	select {
-	case completed := <-rpcCall.Done:
-		return completed.Error
-	case <-time.After(timeout):
+	err = client.Call(method, request, reply)
+	var networkError net.Error
+	if errors.As(err, &networkError) && networkError.Timeout() {
 		return errors.New("rpc timeout")
 	}
+	return err
 }
 
 // Ping replies to a peer's liveness check.
-func (n *NodeRPC) Ping(_ *struct{}, _ *struct{}) error {
-	log.Println("Ping received!")
+func (r *NodeRPC) Ping(_ *struct{}, _ *struct{}) error {
+	return nil
+}
+
+type FindReply struct {
+	Ref   NodeRef
+	Found bool
+}
+
+func (r *NodeRPC) FindSuccessor(id *big.Int, findReply *FindReply) error {
+	if !validID(id) {
+		return errors.New("invalid lookup ID")
+	}
+	n := (*Node)(r)
+	found, successor := n.FindSuccessor(id)
+	findReply.Found = found
+	findReply.Ref = successor
+	return nil
+}
+
+func (r *NodeRPC) FindPredecessor(_ *struct{}, reply *FindReply) error {
+	*reply = (*Node)(r).findPredecessor()
+	return nil
+}
+
+func (r *NodeRPC) SuccessorList(_ *struct{}, reply *[]NodeRef) error {
+	n := (*Node)(r)
+	n.mu.RLock()
+	defer n.mu.RUnlock()
+	*reply = slices.Clone(n.Successors)
+	return nil
+}
+
+func (r *NodeRPC) Notify(ref *NodeRef, _ *struct{}) error {
+	n := (*Node)(r)
+	if ref == nil || !ref.valid() {
+		return errors.New("invalid predecessor candidate")
+	}
+	if ref.ID.Cmp(n.SelfRef.ID) == 0 {
+		return nil
+	}
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.Predecessor == nil || between(ref.ID, n.Predecessor.ID, n.SelfRef.ID, false) {
+		candidate := *ref
+		n.Predecessor = &candidate
+	}
 	return nil
 }
