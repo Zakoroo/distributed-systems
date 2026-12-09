@@ -3,7 +3,6 @@ package cmd
 import (
 	"fmt"
 	"log"
-	"time"
 
 	"github.com/Zakoroo/distributed-systems/labs/lab3/node"
 	"github.com/ergochat/readline"
@@ -79,15 +78,6 @@ func runNode(_ *cobra.Command, _ []string) error {
 	go func() {
 		if err := n.Run(); err != nil {
 			log.Fatalf("[setup] unexpected failure in node sever: %v", err)
-		}
-	}()
-
-	// Simulate some loggin in the background
-	go func() {
-		ticker := time.NewTicker(3 * time.Second)
-		defer ticker.Stop()
-		for range ticker.C {
-			log.Println("[stabilize] checked successor, ring is healthy")
 		}
 	}()
 

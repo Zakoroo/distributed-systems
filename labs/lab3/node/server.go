@@ -4,10 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"net"
-	"net/http"
 	"net/rpc"
 	"strconv"
-	"time"
 )
 
 func (n *Node) Run() error {
@@ -24,13 +22,13 @@ func (n *Node) Run() error {
 	}
 	defer listener.Close()
 
-	handler, err := n.Handler()
-	if err != nil {
+	server := rpc.NewServer()
+	if err := server.RegisterName("NodeRPC", (*NodeRPC)(n)); err != nil {
 		return err
 	}
 
-	server := &http.Server{Handler: handler, ReadHeaderTimeout: 3 * time.Second}
-	return server.Serve(listener)
+	server.Accept(listener)
+	return nil
 }
 
 func ValidateBind(address string) error {
@@ -39,19 +37,5 @@ func ValidateBind(address string) error {
 	if err != nil || portErr != nil || number < 1 || number > 65535 {
 		return fmt.Errorf("expected a TCP address with a port from 1 to 65535, got %q", address)
 	}
-	return nil
-}
-
-func (n *Node) Handler() (http.Handler, error) {
-	server := rpc.NewServer()
-	if err := server.RegisterName("node-"+n.SelfRef.ID.String(), n); err != nil {
-		return nil, err
-	}
-	mux := http.NewServeMux()
-	mux.Handle(rpc.DefaultRPCPath, server)
-	return mux, nil
-}
-
-func (n *Node) Ping(_ *struct{}, _ *struct{}) error {
 	return nil
 }

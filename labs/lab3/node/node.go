@@ -26,6 +26,8 @@ type Node struct {
 	Files       map[string]string
 }
 
+type NodeRPC Node
+
 func (n *Node) invariant() bool {
 	return n.SelfRef.Address != "" &&
 		n.SelfRef.ID != nil &&
