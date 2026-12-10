@@ -50,3 +50,16 @@ ordering of concurrent uploads to different owners during a membership change.
 Repair keeps old copies so a change in routing cannot delete the last copy.
 Old copies take up disk space until the node exits, and recovery requires at
 least one reachable copy. Ownership handoff is eventual.
+
+## Observing a ring
+
+Start a separate node without the join flags and run
+`Observe 127.0.0.1:4170`, using the address of any member. The observer
+refreshes at its `--ts` interval. `PrintState` shows the reachable members
+in a separate table, with support for `--head` and `--tail`.
+
+The observer follows each member's advertised successors through read-only
+RPCs, so it can discover the full reachable ring even if each peer maintains
+only one successor. It leaves local and remote routing tables alone. If the
+entry node exits, the observer tries peers from its last successful scan.
+Run `Observe` again to switch targets or `Exit` to stop.

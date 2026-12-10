@@ -11,6 +11,7 @@ import (
 )
 
 func (n *Node) StartShell(rl *readline.Instance) {
+	defer n.stopObserving()
 
 	for {
 		line, err := rl.ReadLine()
@@ -48,6 +49,13 @@ func (n *Node) shellCommand(stdout, stderr io.Writer) *cobra.Command {
 
 	shellCmd.AddCommand(
 		n.printStateCommand(),
+		&cobra.Command{
+			Use:     "Observe <host>:<port>",
+			Aliases: []string{"observe"},
+			Short:   "Watch a Chord ring without joining it",
+			Args:    cobra.ExactArgs(1),
+			RunE:    n.observe,
+		},
 		&cobra.Command{
 			Use:     "Ping <host>:<port>",
 			Aliases: []string{"ping"},
@@ -141,6 +149,25 @@ func (n *Node) printState(cmd *cobra.Command, head, tail int) error {
 		fmt.Fprintf(table, "%d\t| %v\t| %s\t| %v\n", i, key, finger.Address, finger.ID)
 	}
 	table.Flush()
+
+	if observation := n.observation; observation != nil {
+		fmt.Fprintf(&b, "\n** Observed Ring (%s) **\n", observation.address)
+		switch {
+		case !observation.scanned:
+			fmt.Fprintln(&b, "Waiting for the first scan")
+		case len(observation.peers) == 0:
+			fmt.Fprintln(&b, "No reachable nodes")
+		default:
+			fmt.Fprintf(&b, "%d reachable nodes\n", len(observation.peers))
+			fmt.Fprintln(table, "Index\t| Address\t| Node ID")
+			start, end = tableBounds(len(observation.peers), head, tail)
+			for i := start; i < end; i++ {
+				peer := observation.peers[i]
+				fmt.Fprintf(table, "%d\t| %s\t| %v\n", i, peer.Address, peer.ID)
+			}
+			table.Flush()
+		}
+	}
 	n.mu.RUnlock()
 
 	cmd.Print(b.String())
