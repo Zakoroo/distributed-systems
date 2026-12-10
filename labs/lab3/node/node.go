@@ -25,11 +25,12 @@ type Node struct {
 	nextFinger int
 	mu         sync.RWMutex // protects routing state once the server starts
 	NodeMetrics
-	SelfRef     NodeRef
-	Successors  []NodeRef
-	Predecessor *NodeRef
-	FingerTable []NodeRef
-	storageDir  string
+	SelfRef      NodeRef
+	Successors   []NodeRef
+	Predecessor  *NodeRef
+	FingerTable  []NodeRef
+	storageDir   string
+	fileVersions map[string]FileVersion
 }
 
 func (n *Node) invariant() bool {

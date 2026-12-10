@@ -45,6 +45,7 @@ func (n *Node) openStorage(root string) error {
 		return err
 	}
 	n.storageDir = dir
+	n.fileVersions = make(map[string]FileVersion)
 	return nil
 }
 
@@ -59,6 +60,7 @@ func (n *Node) CloseStorage() error {
 		return err
 	}
 	n.storageDir = ""
+	n.fileVersions = nil
 	return nil
 }
 
@@ -79,17 +81,39 @@ func validateFilename(name string) error {
 }
 
 func (r *NodeRPC) StoreFile(upload *FileUpload, _ *struct{}) error {
+	n := (*Node)(r)
+	replica := FileReplica{Upload: *upload}
+	if err := n.writeFile(&replica, true); err != nil {
+		return err
+	}
+	if err := n.replicate(replica, n.successorSnapshot()); err != nil {
+		return fmt.Errorf("stored primary copy, but replication was incomplete: %w", err)
+	}
+	return nil
+}
+
+func (n *Node) writeFile(replica *FileReplica, primary bool) error {
+	upload := replica.Upload
 	if err := validateFilename(upload.Name); err != nil {
 		return err
 	}
 	if len(upload.Contents) > maxFileSize {
 		return fmt.Errorf("file exceeds %d bytes", maxFileSize)
 	}
-	n := (*Node)(r)
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	if n.storageDir == "" {
 		return errors.New("file storage is closed")
+	}
+
+	current := n.fileVersions[upload.Name]
+	if primary {
+		replica.Version = FileVersion{
+			Stamp:  max(time.Now().UnixNano(), current.Stamp+1),
+			Writer: n.SelfRef.Address,
+		}
+	} else if !replica.Version.newerThan(current) {
+		return nil
 	}
 
 	file, err := os.CreateTemp(n.storageDir, ".upload-*")
@@ -101,7 +125,11 @@ func (r *NodeRPC) StoreFile(upload *FileUpload, _ *struct{}) error {
 	if err := errors.Join(writeErr, file.Close()); err != nil {
 		return err
 	}
-	return os.Rename(file.Name(), filepath.Join(n.storageDir, upload.Name))
+	if err := os.Rename(file.Name(), filepath.Join(n.storageDir, upload.Name)); err != nil {
+		return err
+	}
+	n.fileVersions[upload.Name] = replica.Version
+	return nil
 }
 
 func (r *NodeRPC) FetchFile(name string, contents *string) error {
@@ -158,7 +186,7 @@ func (n *Node) storeFile(cmd *cobra.Command, args []string) error {
 	if owner.Address == n.SelfRef.Address {
 		err = (*NodeRPC)(n).StoreFile(upload, &struct{}{})
 	} else {
-		err = callRPCWithTimeout(owner.Address, rpcServiceName+".StoreFile", upload, &struct{}{}, fileTransferTimeout)
+		err = callRPCWithTimeout(owner.Address, rpcServiceName+".StoreFile", upload, &struct{}{}, storeFileTimeout)
 	}
 	if err != nil {
 		return fmt.Errorf("store %q at %s: %w", name, owner.Address, err)
@@ -176,14 +204,9 @@ func (n *Node) lookupFile(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	var contents string
-	if owner.Address == n.SelfRef.Address {
-		err = (*NodeRPC)(n).FetchFile(name, &contents)
-	} else {
-		err = callRPCWithTimeout(owner.Address, rpcServiceName+".FetchFile", name, &contents, fileTransferTimeout)
-	}
+	contents, err := n.fetchFromOwner(owner, name)
 	if err != nil {
-		return fmt.Errorf("fetch %q from %s: %w", name, owner.Address, err)
+		return err
 	}
 	cmd.Printf("Node ID: %s\nAddress: %s\n", owner.ID, owner.Address)
 	cmd.Print(contents)

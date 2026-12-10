@@ -66,3 +66,32 @@ func TestFileRPC(t *testing.T) {
 	}
 
 }
+
+func TestRepairCopyCannotOverwriteNewerFile(t *testing.T) {
+	builder, err := New("127.0.0.1:4170", "10")
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := builder.Build()
+	if err := n.openStorage(t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	rpc := (*NodeRPC)(n)
+	replica := FileReplica{
+		Upload:  FileUpload{Name: "handoff.txt", Contents: "original"},
+		Version: FileVersion{Stamp: 1, Writer: "old-owner"},
+	}
+	if err := rpc.StoreReplica(&replica, &struct{}{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := rpc.StoreFile(&FileUpload{Name: replica.Upload.Name, Contents: "replacement"}, &struct{}{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := rpc.StoreReplica(&replica, &struct{}{}); err != nil {
+		t.Fatal(err)
+	}
+	var contents string
+	if err := rpc.FetchFile(replica.Upload.Name, &contents); err != nil || contents != "replacement" {
+		t.Fatalf("fetch after stale repair = %q, %v", contents, err)
+	}
+}

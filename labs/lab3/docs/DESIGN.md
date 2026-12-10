@@ -31,8 +31,22 @@ RPC. `Lookup <filename>` finds the owner and fetches the contents. Each node
 stores files in a private temporary directory named `node-<id>-<suffix>`
 under `.node-tmp` next to the executable. The node removes its directory on
 exit, and `make clean` clears the entire `.node-tmp` directory. A successful
-upload of the same name replaces
-the previous contents. The basic RPCs cap each file at 1 MiB and use a
-10-second transfer deadline. Routing RPCs keep their one-second deadline.
+upload of the same name replaces the previous contents. Files are capped at
+1 MiB. Fetch and replica writes use a 10-second transfer deadline. A primary
+upload allows 30 seconds for the owner to finish its replica calls. Routing
+RPCs keep their one-second deadline.
 
-File migration on membership changes and replication are deferred.
+The owner sends a replica to each distinct peer in its successor list and
+reports incomplete replication if a peer cannot be reached. A repair loop
+runs every two seconds. Each holder resolves the filename again and offers
+its copy to the current owner. The owner checks its successors and fills in
+missing or older copies. Lookup checks the owner first and tries its
+successors if the owner cannot serve the file.
+
+Replica writes carry a version consisting of a timestamp and writer address.
+A repair copy cannot replace a higher version. Clock skew can affect the
+ordering of concurrent uploads to different owners during a membership change.
+
+Repair keeps old copies so a change in routing cannot delete the last copy.
+Old copies take up disk space until the node exits, and recovery requires at
+least one reachable copy. Ownership handoff is eventual.

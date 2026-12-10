@@ -33,6 +33,7 @@ func (n *Node) Run() error {
 	go runPeriodically(done, n.stabilizeInterval, n.Stabilize)
 	go runPeriodically(done, n.fixFingersInterval, n.FixFingers)
 	go runPeriodically(done, n.checkPredecessorInterval, n.CheckPredecessor)
+	go runPeriodically(done, fileRepairInterval, n.RepairFiles)
 	server.Accept(listener)
 	return nil
 }
