@@ -57,13 +57,16 @@ cleanup are eventual, and recovery requires at least one reachable copy.
 
 ## Observing a ring
 
-Start a separate node without the join flags and run
-`Observe 127.0.0.1:4170`, using the address of any member. The observer
-refreshes at its `--ts` interval. `PrintState` shows the reachable members
-in a separate table, with support for `--head` and `--tail`.
+Run `./main observe 127.0.0.1:4170` from the Lab 3 directory, using the
+address of any member. This client makes outgoing read-only RPCs and has
+no listener, node storage, or ring membership.
 
-The observer follows each member's advertised successors through read-only
-RPCs, so it can discover the full reachable ring even if each peer maintains
-only one successor. It leaves local and remote routing tables alone. If the
-entry node exits, the observer tries peers from its last successful scan.
-Run `Observe` again to switch targets or `Exit` to stop.
+The observer follows each member's advertised successors, so it can discover
+the reachable ring even if each peer maintains only one successor. If the
+entry node exits, later scans try peers from the last successful scan.
+
+On an ANSI-capable Unix terminal the observer refreshes the table once per
+second, or as soon as the current scan finishes if it takes longer. The view
+fits the terminal and reports the total number of reachable nodes. Use
+Ctrl+C to restore the previous screen and exit. Redirected output contains
+one full snapshot as plain text.

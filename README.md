@@ -56,6 +56,9 @@ make -C labs/lab3
 ./labs/lab3/main -a 127.0.0.1 -p 4170
 ```
 
+To watch that ring from another terminal, run
+`./labs/lab3/main observe 127.0.0.1:4170`. Use **Ctrl+C** to exit the live view.
+
 Stop running nodes with `Exit`, then use `make -C labs/lab3 clean` to remove
 the binary and any remaining temporary node storage.
 

@@ -124,6 +124,8 @@ func runNode(_ *cobra.Command, _ []string) (runErr error) {
 }
 
 func init() {
+	rootCmd.AddCommand(newObserveCommand())
+
 	flags := rootCmd.Flags()
 
 	// Single-dash flags

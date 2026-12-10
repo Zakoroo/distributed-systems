@@ -31,7 +31,6 @@ type Node struct {
 	FingerTable []NodeRef
 	storageDir  string
 	files       map[string]storedFile
-	observation *ringObservation
 }
 
 func (n *Node) invariant() bool {

@@ -1,6 +1,7 @@
 package node
 
 import (
+	"context"
 	"errors"
 	"math/big"
 	"net"
@@ -19,11 +20,16 @@ func callRPC(address, method string, request, reply any) error {
 }
 
 func callRPCWithTimeout(address, method string, request, reply any, timeout time.Duration) error {
+	return callRPCContext(context.Background(), address, method, request, reply, timeout)
+}
+
+func callRPCContext(ctx context.Context, address, method string, request, reply any, timeout time.Duration) error {
 	if method == "" {
 		return errors.New("invalid RPC call")
 	}
 
-	conn, err := net.DialTimeout("tcp", address, timeout)
+	dialer := net.Dialer{Timeout: timeout}
+	conn, err := dialer.DialContext(ctx, "tcp", address)
 	if err != nil {
 		return err
 	}
@@ -33,6 +39,8 @@ func callRPCWithTimeout(address, method string, request, reply any, timeout time
 	}
 	client := rpc.NewClient(conn)
 	defer client.Close()
+	stop := context.AfterFunc(ctx, func() { conn.Close() })
+	defer stop()
 
 	err = client.Call(method, request, reply)
 	var networkError net.Error
