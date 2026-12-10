@@ -3,6 +3,9 @@ package node
 import (
 	"errors"
 	"fmt"
+	"log"
+	"maps"
+	"math/big"
 	"os"
 	"path/filepath"
 	"slices"
@@ -11,8 +14,9 @@ import (
 )
 
 const (
-	fileRepairInterval = 2 * time.Second
-	storeFileTimeout   = 3 * fileTransferTimeout
+	fileRepairInterval  = 2 * time.Second
+	unassignedFileGrace = 10 * time.Second
+	storeFileTimeout    = 3 * fileTransferTimeout
 )
 
 // FileVersion orders copies of the same filename. The writer breaks timestamp ties.
@@ -28,6 +32,23 @@ func (v FileVersion) newerThan(other FileVersion) bool {
 type FileReplica struct {
 	Upload  FileUpload
 	Version FileVersion
+}
+
+type storedFile struct {
+	version         FileVersion
+	unassignedSince time.Time
+	observedOwner   string
+}
+
+type FilePlacementRequest struct {
+	Name   string
+	Holder string
+}
+
+type FilePlacementReply struct {
+	Version           FileVersion
+	OwnsFile          bool
+	HolderIsSuccessor bool
 }
 
 func (r *NodeRPC) StoreReplica(replica *FileReplica, _ *struct{}) error {
@@ -47,8 +68,37 @@ func (r *NodeRPC) FileVersion(name string, version *FileVersion) error {
 	if n.storageDir == "" {
 		return errors.New("file storage is closed")
 	}
-	*version = n.fileVersions[name]
+	*version = n.files[name].version
 	return nil
+}
+
+// FilePlacement reports whether this node's current view still assigns a copy to the holder.
+func (r *NodeRPC) FilePlacement(request FilePlacementRequest, reply *FilePlacementReply) error {
+	if err := validateFilename(request.Name); err != nil {
+		return err
+	}
+	n := (*Node)(r)
+	id := HashString(request.Name)
+	n.mu.RLock()
+	defer n.mu.RUnlock()
+	if n.storageDir == "" {
+		return errors.New("file storage is closed")
+	}
+	*reply = FilePlacementReply{
+		Version:  n.files[request.Name].version,
+		OwnsFile: n.ownsIDLocked(id),
+		HolderIsSuccessor: slices.ContainsFunc(n.Successors, func(peer NodeRef) bool {
+			return peer.Address == request.Holder
+		}),
+	}
+	return nil
+}
+
+// ownsIDLocked corroborates a lookup with this node's current predecessor.
+// Without a predecessor there is no interval to use as evidence for deletion.
+func (n *Node) ownsIDLocked(id *big.Int) bool {
+	return id.Cmp(n.SelfRef.ID) == 0 ||
+		(n.Predecessor != nil && between(id, n.Predecessor.ID, n.SelfRef.ID, true))
 }
 
 func (n *Node) successorSnapshot() []NodeRef {
@@ -91,7 +141,7 @@ func sendReplica(address string, replica *FileReplica) error {
 func (n *Node) readReplica(name string) (FileReplica, error) {
 	n.mu.RLock()
 	defer n.mu.RUnlock()
-	version, exists := n.fileVersions[name]
+	file, exists := n.files[name]
 	if !exists {
 		return FileReplica{}, fmt.Errorf("file %q is no longer available locally", name)
 	}
@@ -99,31 +149,82 @@ func (n *Node) readReplica(name string) (FileReplica, error) {
 	if err != nil {
 		return FileReplica{}, err
 	}
-	return FileReplica{Upload: FileUpload{Name: name, Contents: string(data)}, Version: version}, nil
+	return FileReplica{Upload: FileUpload{Name: name, Contents: string(data)}, Version: file.version}, nil
 }
 
-// RepairFiles hands a copy to the current owner. Owners also repair their backups.
+// RepairFiles repairs current placements and prunes copies after a confirmed handoff.
 func (n *Node) RepairFiles() {
-	files, err := n.storedFiles()
+	n.mu.RLock()
+	files := maps.Clone(n.files)
+	n.mu.RUnlock()
+	for name, file := range files {
+		n.repairFile(name, file.version)
+	}
+}
+
+func (n *Node) repairFile(name string, version FileVersion) {
+	id := HashString(name)
+	owner, err := n.Find(id, n.SelfRef)
 	if err != nil {
+		_ = n.observeFilePlacement(name, id, version, "", false, time.Now())
 		return
 	}
-	for _, file := range files {
-		name := file.Name()
-		owner, err := n.Find(HashString(name), n.SelfRef)
-		if err != nil {
-			continue
-		}
-		replica, err := n.readReplica(name)
-		if err != nil {
-			continue
-		}
-		if owner.Address == n.SelfRef.Address {
+	if owner.Address == n.SelfRef.Address {
+		_ = n.observeFilePlacement(name, id, version, "", false, time.Now())
+		if replica, err := n.readReplica(name); err == nil {
 			_ = n.replicate(replica, n.successorSnapshot())
-		} else {
-			_ = sendReplica(owner.Address, &replica)
+		}
+		return
+	}
+
+	request := FilePlacementRequest{Name: name, Holder: n.SelfRef.Address}
+	var placement FilePlacementReply
+	err = callRPC(owner.Address, rpcServiceName+".FilePlacement", request, &placement)
+	var unassignedOwner string
+	if err == nil && placement.OwnsFile && !placement.HolderIsSuccessor {
+		unassignedOwner = owner.Address
+	}
+	ownerHasCopy := err == nil && !version.newerThan(placement.Version)
+	if pruneErr := n.observeFilePlacement(name, id, version, unassignedOwner, ownerHasCopy, time.Now()); pruneErr != nil {
+		log.Printf("remove unassigned file %q: %v", name, pruneErr)
+	}
+
+	if err == nil && !ownerHasCopy {
+		if replica, err := n.readReplica(name); err == nil {
+			_ = callRPCWithTimeout(owner.Address, rpcServiceName+".StoreReplica", &replica, &struct{}{}, fileTransferTimeout)
 		}
 	}
+}
+
+// observeFilePlacement takes an owner address only for a verified unassigned copy.
+func (n *Node) observeFilePlacement(name string, id *big.Int, version FileVersion, owner string, ownerHasCopy bool, now time.Time) error {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	file, exists := n.files[name]
+	if !exists || file.version != version {
+		return nil
+	}
+	if owner == "" || n.ownsIDLocked(id) {
+		file.observedOwner = ""
+		file.unassignedSince = time.Time{}
+		n.files[name] = file
+		return nil
+	}
+	if file.observedOwner != owner {
+		file.observedOwner = owner
+		file.unassignedSince = now
+		n.files[name] = file
+		return nil
+	}
+	if !ownerHasCopy || now.Sub(file.unassignedSince) < unassignedFileGrace {
+		return nil
+	}
+
+	if err := os.Remove(filepath.Join(n.storageDir, name)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	delete(n.files, name)
+	return nil
 }
 
 func (n *Node) fetchFromOwner(owner NodeRef, name string) (string, error) {

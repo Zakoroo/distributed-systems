@@ -47,9 +47,13 @@ Replica writes carry a version consisting of a timestamp and writer address.
 A repair copy cannot replace a higher version. Clock skew can affect the
 ordering of concurrent uploads to different owners during a membership change.
 
-Repair keeps old copies so a change in routing cannot delete the last copy.
-Old copies take up disk space until the node exits, and recovery requires at
-least one reachable copy. Ownership handoff is eventual.
+Repair starts a 10-second grace period when a node is neither the owner nor
+one of the owner's designated successors. Becoming a maintainer again,
+finding a different owner, or losing confirmation of placement resets the
+timer. On a later repair pass, an expired copy is removed only if the
+current owner confirms that it has the same or a newer version. A write
+that replaces a local copy also resets its timer. Ownership handoff and
+cleanup are eventual, and recovery requires at least one reachable copy.
 
 ## Observing a ring
 

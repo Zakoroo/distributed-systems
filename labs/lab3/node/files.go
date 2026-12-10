@@ -45,7 +45,7 @@ func (n *Node) openStorage(root string) error {
 		return err
 	}
 	n.storageDir = dir
-	n.fileVersions = make(map[string]FileVersion)
+	n.files = make(map[string]storedFile)
 	return nil
 }
 
@@ -60,7 +60,7 @@ func (n *Node) CloseStorage() error {
 		return err
 	}
 	n.storageDir = ""
-	n.fileVersions = nil
+	n.files = nil
 	return nil
 }
 
@@ -106,7 +106,7 @@ func (n *Node) writeFile(replica *FileReplica, primary bool) error {
 		return errors.New("file storage is closed")
 	}
 
-	current := n.fileVersions[upload.Name]
+	current := n.files[upload.Name].version
 	if primary {
 		replica.Version = FileVersion{
 			Stamp:  max(time.Now().UnixNano(), current.Stamp+1),
@@ -128,7 +128,7 @@ func (n *Node) writeFile(replica *FileReplica, primary bool) error {
 	if err := os.Rename(file.Name(), filepath.Join(n.storageDir, upload.Name)); err != nil {
 		return err
 	}
-	n.fileVersions[upload.Name] = replica.Version
+	n.files[upload.Name] = storedFile{version: replica.Version}
 	return nil
 }
 

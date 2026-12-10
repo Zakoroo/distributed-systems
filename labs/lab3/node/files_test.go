@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestFileRPC(t *testing.T) {
@@ -93,5 +94,81 @@ func TestRepairCopyCannotOverwriteNewerFile(t *testing.T) {
 	var contents string
 	if err := rpc.FetchFile(replica.Upload.Name, &contents); err != nil || contents != "replacement" {
 		t.Fatalf("fetch after stale repair = %q, %v", contents, err)
+	}
+}
+
+func TestUnassignedFileGrace(t *testing.T) {
+	builder, err := New("127.0.0.1:4170", "10")
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := builder.Build()
+	if err := n.openStorage(t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	replica := FileReplica{
+		Upload:  FileUpload{Name: "handoff.txt", Contents: "original"},
+		Version: FileVersion{Stamp: 1, Writer: "original-owner"},
+	}
+	if err := (*NodeRPC)(n).StoreReplica(&replica, &struct{}{}); err != nil {
+		t.Fatal(err)
+	}
+	name := replica.Upload.Name
+	id, start := HashString(name), time.Now()
+	const owner = "127.0.0.1:4171"
+	observe := func(after time.Duration, owner string, ownerHasCopy bool) {
+		t.Helper()
+		if err := n.observeFilePlacement(name, id, replica.Version, owner, ownerHasCopy, start.Add(after)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	observe(0, owner, true)
+	observe(9*time.Second, "", true) // Assigned again, so the first grace period ends.
+	observe(10*time.Second, owner, true)
+	observe(19*time.Second, owner, true)
+	observe(21*time.Second, owner, false) // Elapsed grace is insufficient without a good copy.
+	path := filepath.Join(n.storageDir, name)
+	if data, err := os.ReadFile(path); err != nil || string(data) != "original" {
+		t.Fatalf("file removed too soon: %q, %v", data, err)
+	}
+	observe(22*time.Second, owner, true)
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("file was not removed: %v", err)
+	}
+	if _, exists := n.files[name]; exists {
+		t.Fatal("removed file still has local metadata")
+	}
+}
+
+func TestPlacementObservationDoesNotRemoveUpdatedFile(t *testing.T) {
+	builder, err := New("127.0.0.1:4170", "10")
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := builder.Build()
+	if err := n.openStorage(t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	rpc := (*NodeRPC)(n)
+	upload := FileUpload{Name: "handoff.txt", Contents: "original"}
+	if err := rpc.StoreFile(&upload, &struct{}{}); err != nil {
+		t.Fatal(err)
+	}
+	version := n.files[upload.Name].version
+	id, start := HashString(upload.Name), time.Now()
+	const owner = "127.0.0.1:4171"
+	if err := n.observeFilePlacement(upload.Name, id, version, owner, true, start); err != nil {
+		t.Fatal(err)
+	}
+	upload.Contents = "replacement"
+	if err := rpc.StoreFile(&upload, &struct{}{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := n.observeFilePlacement(upload.Name, id, version, owner, true, start.Add(unassignedFileGrace)); err != nil {
+		t.Fatal(err)
+	}
+	var contents string
+	if err := rpc.FetchFile(upload.Name, &contents); err != nil || contents != "replacement" {
+		t.Fatalf("fetch after stale placement check = %q, %v", contents, err)
 	}
 }
