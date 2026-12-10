@@ -15,11 +15,14 @@ const rpcServiceName = "NodeRPC"
 type NodeRPC Node
 
 func callRPC(address, method string, request, reply any) error {
+	return callRPCWithTimeout(address, method, request, reply, time.Second)
+}
+
+func callRPCWithTimeout(address, method string, request, reply any, timeout time.Duration) error {
 	if method == "" {
 		return errors.New("invalid RPC call")
 	}
 
-	const timeout = time.Second
 	conn, err := net.DialTimeout("tcp", address, timeout)
 	if err != nil {
 		return err

@@ -47,6 +47,18 @@ Leave that terminal running. See the [Lab 1 README](labs/lab1/README.md) for cur
 commands for files, pub-sub, and error responses.
 Use **Ctrl+C** in the server terminal to stop it.
 
+## Run Lab 3
+
+From the repository root, build and start a local Chord node:
+
+```sh
+make -C labs/lab3
+./labs/lab3/main -a 127.0.0.1 -p 4170
+```
+
+Stop running nodes with `Exit`, then use `make -C labs/lab3 clean` to remove
+the binary and any remaining temporary node storage.
+
 ## Check the implementation
 
 Run these commands from the **repository root**, with the workspace configured:

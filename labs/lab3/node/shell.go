@@ -18,7 +18,8 @@ func (n *Node) StartShell(rl *readline.Instance) {
 		switch err {
 		case readline.ErrInterrupt:
 			continue
-		case io.EOF:
+		case nil:
+		default:
 			return
 		}
 
@@ -57,21 +58,17 @@ func (n *Node) shellCommand(stdout, stderr io.Writer) *cobra.Command {
 			Use:     "Lookup <filename>",
 			Aliases: []string{"lookup"},
 			Args:    cobra.ExactArgs(1),
-			Run:     printUnimplemented,
+			RunE:    n.lookupFile,
 		},
 		&cobra.Command{
-			Use:     "StoreFile <filename>",
+			Use:     "StoreFile <path>",
 			Aliases: []string{"storefile"},
 			Args:    cobra.ExactArgs(1),
-			Run:     printUnimplemented,
+			RunE:    n.storeFile,
 		},
 	)
 
 	return shellCmd
-}
-
-func printUnimplemented(cmd *cobra.Command, _ []string) {
-	cmd.Println("Not implemented!")
 }
 
 func (n *Node) printStateCommand() *cobra.Command {
@@ -108,6 +105,10 @@ func tableBounds(length, head, tail int) (start, end int) {
 }
 
 func (n *Node) printState(cmd *cobra.Command, head, tail int) error {
+	files, err := n.storedFiles()
+	if err != nil {
+		return err
+	}
 	n.mu.RLock()
 	var b strings.Builder
 
@@ -115,8 +116,8 @@ func (n *Node) printState(cmd *cobra.Command, head, tail int) error {
 	fmt.Fprintf(&b, "Node ID: %v\n", n.SelfRef.ID)
 	fmt.Fprintf(&b, "Address: %v\n", n.SelfRef.Address)
 	fmt.Fprintln(&b, "Files:")
-	for _, filename := range n.Files {
-		fmt.Fprintf(&b, "- %v\n", filename)
+	for _, file := range files {
+		fmt.Fprintf(&b, "- %s\n", file.Name())
 	}
 
 	fmt.Fprintln(&b)

@@ -65,6 +65,5 @@ func (nb *NodeBulider) Build() *Node {
 		SelfRef:     nb.NodeRef,
 		Successors:  slices.Repeat([]NodeRef{nb.NodeRef}, nb.r),
 		FingerTable: slices.Repeat([]NodeRef{nb.NodeRef}, m),
-		Files:       make(map[string]string),
 	}
 }

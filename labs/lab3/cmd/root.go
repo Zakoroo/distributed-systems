@@ -1,10 +1,15 @@
 package cmd
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"log"
 	"net"
+	"os"
+	"os/signal"
 	"strconv"
+	"syscall"
 
 	"github.com/Zakoroo/distributed-systems/labs/lab3/node"
 	"github.com/ergochat/readline"
@@ -50,7 +55,10 @@ func validateFlags(_ *cobra.Command, _ []string) error {
 	return nil
 }
 
-func runNode(_ *cobra.Command, _ []string) error {
+func runNode(_ *cobra.Command, _ []string) (runErr error) {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
 	log.Println("[setup] launching interactive CLI ...")
 	rl, err := readline.New("chord> ")
 	if err != nil {
@@ -85,16 +93,34 @@ func runNode(_ *cobra.Command, _ []string) error {
 			return err
 		}
 	}
-
-	log.Println("[setup] starting server ...")
-	go func() {
-		if err := n.Run(); err != nil {
-			log.Fatalf("[setup] unexpected failure in node server: %v", err)
+	if err := n.OpenStorage(); err != nil {
+		return fmt.Errorf("open node storage: %w", err)
+	}
+	defer func() {
+		if err := n.CloseStorage(); err != nil {
+			runErr = errors.Join(runErr, fmt.Errorf("clean up node storage: %w", err))
 		}
 	}()
 
-	n.StartShell(rl)
-	return nil
+	log.Println("[setup] starting server ...")
+	serverDone := make(chan error, 1)
+	go func() {
+		serverDone <- n.Run()
+	}()
+
+	shellDone := make(chan struct{})
+	go func() {
+		defer close(shellDone)
+		n.StartShell(rl)
+	}()
+	select {
+	case err := <-serverDone:
+		return err
+	case <-shellDone:
+		return nil
+	case <-ctx.Done():
+		return nil
+	}
 }
 
 func init() {

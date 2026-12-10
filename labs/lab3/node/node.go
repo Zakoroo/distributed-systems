@@ -29,14 +29,13 @@ type Node struct {
 	Successors  []NodeRef
 	Predecessor *NodeRef
 	FingerTable []NodeRef
-	Files       map[string]string
+	storageDir  string
 }
 
 func (n *Node) invariant() bool {
 	return n.SelfRef.valid() &&
 		len(n.Successors) > 0 &&
 		n.FingerTable != nil &&
-		n.Files != nil &&
 		n.stabilizeInterval > 0 &&
 		n.fixFingersInterval > 0 &&
 		n.checkPredecessorInterval > 0
