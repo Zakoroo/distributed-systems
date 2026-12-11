@@ -22,7 +22,7 @@ is permitted provided the students understand the resulting work.
 
 ## Repository map
 
-- [Root README](README.md): collaborator setup and repository-wide checks.
+- [Root README](README.md): project overview and links to source and run instructions.
 - [Lab 1 README](labs/lab1/README.md): build/run instructions and curl examples.
 - `labs/lab1/`: a Go HTTP server implemented over TCP, with bounded concurrent
   connection handling and GET/POST file operations. Code lives in `src/` and lab
@@ -35,9 +35,12 @@ is permitted provided the students understand the resulting work.
 - `httpserver/`: the reusable HTTP transport/router module. It owns middleware
   composition and configurable request admission, with no dependency on any lab.
   Handlers use `func(*http.Request) *http.Response`; admission stays in the server.
-- `labs/lab3/`: a Chord node scaffold with an interactive shell and TCP Ping RPC.
-  See the [Lab 3 instructions](labs/lab3/docs/Lab%203_%20Instructions.pdf).
-- `labs/lab2/`, `labs/lab4/`: currently placeholders for later labs.
+- [Lab 2 · MapReduce](labs/6.5840/README.md): coordinator and workers for the
+  MapReduce assignment, built on MIT's 6.5840 starter code. The implementation
+  lives in `labs/6.5840/src/mr/`.
+- [Lab 3 · Chord](labs/lab3/README.md): distributed file storage with Chord
+  routing, replication, and a live ring viewer.
+- `labs/lab4/`: placeholder for the final lab.
 - `concurrent/`: a reusable Go module containing file access utilities,
   `locks.LockMap[K]` keyed read/write locking, and semaphores. Changes here may
   affect multiple labs. File policy belongs to callers, not the generic locker
@@ -52,8 +55,7 @@ is permitted provided the students understand the resulting work.
 - [Backlog](BACKLOG.md): shared ideas and selected work, editable by humans and
   agents.
 
-Lab 1 and Lab 3 instructions are available. Instructions for Labs 2 and 4 are
-still pending.
+Instructions for Labs 1–3 are available. Lab 4 instructions are still pending.
 Do not invent assignment requirements, grading criteria, or restrictions that
 have not been provided. Changes to shared code used by Lab 1 must also preserve
 its constraints: raw `net` networking, at most 10 active request handlers, and

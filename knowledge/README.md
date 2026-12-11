@@ -3,8 +3,7 @@
 Start here to find explanations, assignment context, and design decisions without
 reading every document. The repository root is the Obsidian vault, with Markdown
 notes in `knowledge/` and lab-specific material beside each lab.
-For installation and running the code, start with the
-[repository README](../README.md) or [Lab 1 README](../labs/lab1/README.md).
+For source and run instructions, start with the [project index](../README.md).
 
 ## Navigation
 
@@ -35,19 +34,15 @@ For project coordination, use [agent guidance](../AGENTS.md) and the
 
 ## Labs
 
-There are four labs and the first three are mandatory. Lab 1 and Lab 3
-instructions are available. Keep supplied instructions
-beside the corresponding lab and link them here.
+There are four labs and the first three are mandatory. Keep supplied
+instructions beside the corresponding lab and link them here.
 
 | Lab | Implementation | Notes | Official instructions |
 | --- | --- | --- | --- |
-| 1 | [Lab 1](../labs/lab1) | [Design](../labs/lab1/docs/DESIGN.md), [agent guide](../labs/lab1/AGENTS.md) | [Instructions (PDF)](../labs/lab1/docs/lab1_instructions.pdf) |
-| 2 | [Lab 2](../labs/lab2) (placeholder) | None yet | Pending |
-| 3 | [Lab 3](../labs/lab3) (Chord scaffold) | [Design](../labs/lab3/docs/DESIGN.md), [Chord paper (PDF)](../labs/lab3/docs/chord-ton.pdf) | [Instructions (PDF)](../labs/lab3/docs/Lab%203_%20Instructions.pdf) |
+| 1 | [HTTP file server and pub-sub](../labs/lab1/README.md) | [Design](../labs/lab1/docs/DESIGN.md), [agent guide](../labs/lab1/AGENTS.md) | [Instructions (PDF)](../labs/lab1/docs/lab1_instructions.pdf) |
+| 2 | [MapReduce](../labs/6.5840/README.md) | [Coordinator and workers](../labs/6.5840/src/mr/) | [Instructions (PDF)](../labs/6.5840/docs/Lab%202_%20Instructions.pdf) |
+| 3 | [Chord distributed file store](../labs/lab3/README.md) | [Design](../labs/lab3/docs/DESIGN.md), [Chord paper (PDF)](../labs/lab3/docs/chord-ton.pdf) | [Instructions (PDF)](../labs/lab3/docs/Lab%203_%20Instructions.pdf) |
 | 4 | [Lab 4](../labs/lab4) (placeholder) | None yet | Pending |
-
-The [6.5840 MapReduce design](../labs/6.5840/docs/MAPREDUCE.md) covers the
-coordinator and workers in the imported MIT course exercises.
 
 ## Writing and maintaining notes
 
