@@ -1,27 +1,20 @@
-package node
+// Package transport shares outbound RPC connections across services.
+package transport
 
 import (
 	"context"
 	"errors"
-	"math/big"
+	"fmt"
 	"net"
 	"net/rpc"
-	"slices"
+	"strconv"
 	"sync"
 	"time"
 )
 
-const rpcServiceName = "NodeRPC"
-
-// NodeRPC exposes the node's RPC methods through a separate method set.
-type NodeRPC Node
-
-func callRPC(address, method string, request, reply any) error {
-	return callRPCWithTimeout(address, method, request, reply, time.Second*3)
-}
-
-func callRPCWithTimeout(address, method string, request, reply any, timeout time.Duration) error {
-	return callRPCContext(context.Background(), address, method, request, reply, timeout)
+// Call uses the normal peer timeout for short requests.
+func Call(address, method string, request, reply any) error {
+	return CallContext(context.Background(), address, method, request, reply, 3*time.Second)
 }
 
 // clients keeps one open connection per peer address. Opening a new TCP
@@ -31,6 +24,7 @@ func callRPCWithTimeout(address, method string, request, reply any, timeout time
 // the kernel drop new connections.
 var clients = clientPool{clients: make(map[string]*rpc.Client)}
 
+// clientPool serializes updates to the address map. Each rpc.Client supports concurrent calls.
 type clientPool struct {
 	mu      sync.Mutex // protects clients; never held during network I/O
 	clients map[string]*rpc.Client
@@ -54,13 +48,15 @@ func (p *clientPool) get(ctx context.Context, address string) (*rpc.Client, bool
 	client = rpc.NewClient(conn)
 
 	p.mu.Lock()
-	defer p.mu.Unlock()
-	// Another goroutine may have connected to the same peer meanwhile.
+	// Another goroutine may have connected while we dialed. Release the
+	// map lock before closing the redundant connection.
 	if existing, ok := p.clients[address]; ok {
+		p.mu.Unlock()
 		client.Close()
 		return existing, true, nil
 	}
 	p.clients[address] = client
+	p.mu.Unlock()
 	return client, false, nil
 }
 
@@ -74,9 +70,9 @@ func (p *clientPool) drop(address string, client *rpc.Client) {
 	client.Close()
 }
 
-// callRPCContext calls method at address over a shared connection. The
+// CallContext calls method at address over a shared connection. The
 // timeout covers dialing, the call, and one retry.
-func callRPCContext(ctx context.Context, address, method string, request, reply any, timeout time.Duration) error {
+func CallContext(ctx context.Context, address, method string, request, reply any, timeout time.Duration) error {
 	if method == "" {
 		return errors.New("invalid RPC call")
 	}
@@ -119,53 +115,12 @@ func callRPCContext(ctx context.Context, address, method string, request, reply 
 	}
 }
 
-// Ping replies to a peer's liveness check.
-func (r *NodeRPC) Ping(_ *struct{}, _ *struct{}) error {
-	return nil
-}
-
-type FindReply struct {
-	Ref   NodeRef
-	Found bool
-}
-
-func (r *NodeRPC) FindSuccessor(id *big.Int, findReply *FindReply) error {
-	if !validID(id) {
-		return errors.New("invalid lookup ID")
-	}
-	n := (*Node)(r)
-	found, successor := n.FindSuccessor(id)
-	findReply.Found = found
-	findReply.Ref = successor
-	return nil
-}
-
-func (r *NodeRPC) FindPredecessor(_ *struct{}, reply *FindReply) error {
-	*reply = (*Node)(r).findPredecessor()
-	return nil
-}
-
-func (r *NodeRPC) SuccessorList(_ *struct{}, reply *[]NodeRef) error {
-	n := (*Node)(r)
-	n.mu.RLock()
-	defer n.mu.RUnlock()
-	*reply = slices.Clone(n.Successors)
-	return nil
-}
-
-func (r *NodeRPC) Notify(ref *NodeRef, _ *struct{}) error {
-	n := (*Node)(r)
-	if ref == nil || !ref.valid() {
-		return errors.New("invalid predecessor candidate")
-	}
-	if ref.ID.Cmp(n.SelfRef.ID) == 0 {
-		return nil
-	}
-	n.mu.Lock()
-	defer n.mu.Unlock()
-	if n.Predecessor == nil || between(ref.ID, n.Predecessor.ID, n.SelfRef.ID, false) {
-		candidate := *ref
-		n.Predecessor = &candidate
+// ValidateAddress checks the address format and excludes the ephemeral port zero.
+func ValidateAddress(address string) error {
+	_, port, err := net.SplitHostPort(address)
+	number, portErr := strconv.Atoi(port)
+	if err != nil || portErr != nil || number < 1 || number > 65535 {
+		return fmt.Errorf("expected a TCP address with a port from 1 to 65535, got %q", address)
 	}
 	return nil
 }

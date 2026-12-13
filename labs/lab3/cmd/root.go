@@ -1,7 +1,6 @@
 package cmd
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"log"
@@ -10,7 +9,10 @@ import (
 	"os/signal"
 	"strconv"
 	"syscall"
+	"time"
 
+	"github.com/Zakoroo/distributed-systems/labs/lab3/cmd/observe"
+	"github.com/Zakoroo/distributed-systems/labs/lab3/cmd/shell"
 	"github.com/Zakoroo/distributed-systems/labs/lab3/node"
 	"github.com/ergochat/readline"
 	"github.com/spf13/cobra"
@@ -36,6 +38,7 @@ var rootCmd = &cobra.Command{
 	RunE:    runNode,
 }
 
+// validateFlags enforces the lab limits before converting milliseconds to durations.
 func validateFlags(_ *cobra.Command, _ []string) error {
 	limits := [...]struct {
 		flag  string
@@ -55,8 +58,9 @@ func validateFlags(_ *cobra.Command, _ []string) error {
 	return nil
 }
 
-func runNode(_ *cobra.Command, _ []string) (runErr error) {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+// runNode connects the shell and server to the same shutdown signal.
+func runNode(cmd *cobra.Command, _ []string) (runErr error) {
+	ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
 	log.Println("[setup] launching interactive CLI ...")
@@ -70,61 +74,44 @@ func runNode(_ *cobra.Command, _ []string) (runErr error) {
 	log.SetOutput(rl.Stderr())
 
 	log.Println("[setup] initializing node ...")
-	builder, err := node.New(net.JoinHostPort(addr, strconv.Itoa(port)), id)
+	n, err := node.New(node.Config{
+		Address:                  net.JoinHostPort(addr, strconv.Itoa(port)),
+		ID:                       id,
+		Successors:               successors,
+		StabilizeInterval:        time.Duration(ts) * time.Millisecond,
+		FixFingersInterval:       time.Duration(tff) * time.Millisecond,
+		CheckPredecessorInterval: time.Duration(tcp) * time.Millisecond,
+	})
 	if err != nil {
 		return err
 	}
-
-	n := builder.
-		SetMetric("r", successors).
-		SetMetric("ts", ts).
-		SetMetric("tff", tff).
-		SetMetric("tcp", tcp).
-		Build()
-
-	if ja != "" || jp != 0 {
-		log.Println("[setup] joining chord ...")
-		joinAddress := net.JoinHostPort(ja, strconv.Itoa(jp))
-		if err := node.ValidateBind(joinAddress); err != nil {
-			return err
-		}
-		joinNode := node.NodeRef{Address: joinAddress, ID: node.HashString(joinAddress)}
-		if err := n.Join(joinNode); err != nil {
-			return err
-		}
-	}
-	if err := n.OpenStorage(); err != nil {
-		return fmt.Errorf("open node storage: %w", err)
-	}
 	defer func() {
-		if err := n.CloseStorage(); err != nil {
+		if err := n.Files.Close(); err != nil {
 			runErr = errors.Join(runErr, fmt.Errorf("clean up node storage: %w", err))
 		}
 	}()
 
-	log.Println("[setup] starting server ...")
-	serverDone := make(chan error, 1)
-	go func() {
-		serverDone <- n.Run()
-	}()
-
-	shellDone := make(chan struct{})
-	go func() {
-		defer close(shellDone)
-		n.StartShell(rl)
-	}()
-	select {
-	case err := <-serverDone:
-		return err
-	case <-shellDone:
-		return nil
-	case <-ctx.Done():
-		return nil
+	if ja != "" || jp != 0 {
+		log.Println("[setup] joining chord ...")
+		joinAddress := net.JoinHostPort(ja, strconv.Itoa(jp))
+		if err := n.Chord.Join(joinAddress); err != nil {
+			return err
+		}
 	}
+	log.Println("[setup] starting server ...")
+	listener, err := net.Listen("tcp", n.Chord.Self().Address)
+	if err != nil {
+		return err
+	}
+	go func() {
+		defer stop()
+		shell.Run(n, rl)
+	}()
+	return n.Serve(ctx, listener)
 }
 
 func init() {
-	rootCmd.AddCommand(newObserveCommand())
+	rootCmd.AddCommand(observe.NewCommand())
 
 	flags := rootCmd.Flags()
 
@@ -149,6 +136,7 @@ func init() {
 	rootCmd.MarkFlagsRequiredTogether("ja", "jp")
 }
 
+// Execute runs the root command or a standalone subcommand.
 func Execute() error {
 	return rootCmd.Execute()
 }

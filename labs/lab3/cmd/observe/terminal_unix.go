@@ -1,6 +1,6 @@
 //go:build unix
 
-package cmd
+package observe
 
 import (
 	"os"
@@ -8,6 +8,7 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+// observerTerminalSize reports whether live screen updates are supported.
 func observerTerminalSize(file *os.File) (width, height int, ok bool) {
 	if file == nil {
 		return 0, 0, false

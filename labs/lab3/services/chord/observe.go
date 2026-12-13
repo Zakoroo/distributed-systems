@@ -1,22 +1,22 @@
-package node
+package chord
 
 import (
 	"context"
 	"slices"
 	"time"
+
+	"github.com/Zakoroo/distributed-systems/labs/lab3/transport"
 )
 
+// RingView contains just the links needed to walk the ring.
 type RingView struct {
 	Self       NodeRef
 	Successors []NodeRef
 }
 
 // RingView shares a snapshot without updating any ring pointers.
-func (r *NodeRPC) RingView(_ *struct{}, reply *RingView) error {
-	n := (*Node)(r)
-	n.mu.RLock()
-	defer n.mu.RUnlock()
-	*reply = RingView{Self: n.SelfRef, Successors: slices.Clone(n.Successors)}
+func (s *Service) RingView(_ *struct{}, reply *RingView) error {
+	*reply = RingView{Self: s.self, Successors: s.Successors()}
 	return nil
 }
 
@@ -25,11 +25,12 @@ func (r *NodeRPC) RingView(_ *struct{}, reply *RingView) error {
 func ScanRing(ctx context.Context, seed string, known []NodeRef) []NodeRef {
 	return scanRing(ctx, seed, known, func(address string) (RingView, error) {
 		var view RingView
-		err := callRPCContext(ctx, address, rpcServiceName+".RingView", &struct{}{}, &view, time.Second*3)
+		err := transport.CallContext(ctx, address, "Chord.RingView", &struct{}{}, &view, time.Second*3)
 		return view, err
 	})
 }
 
+// scanRing visits each reachable address once and orders the result by ID.
 func scanRing(ctx context.Context, seed string, known []NodeRef, readView func(string) (RingView, error)) []NodeRef {
 	queue := []string{seed}
 	seen := map[string]bool{seed: true}

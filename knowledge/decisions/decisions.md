@@ -20,6 +20,8 @@ official assignment requirements or general concept notes.
 7. [0007: Return to the basic server](0007-return-to-basic-server.md): restored
    the pre-bonus server, then added the approved one-package broker using the
    ordinary handler limit.
+8. [0008: Lab 3 services](0008-lab3-services.md) records how Chord and Files
+   share a listener and coordinate placement decisions.
 
 Use the next available number for a significant new decision. State whether it
 is proposed or accepted, its context, alternatives, and consequences. Mark a

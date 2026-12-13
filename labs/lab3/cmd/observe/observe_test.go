@@ -1,15 +1,15 @@
-package cmd
+package observe
 
 import (
 	"math/big"
 	"strings"
 	"testing"
 
-	"github.com/Zakoroo/distributed-systems/labs/lab3/node"
+	"github.com/Zakoroo/distributed-systems/labs/lab3/services/chord"
 )
 
 func TestObservedRingFrameFitsTerminal(t *testing.T) {
-	peers := []node.NodeRef{
+	peers := []chord.NodeRef{
 		{Address: "[2001:db8:1234:5678:90ab:cdef:1234:5678]:4170", ID: big.NewInt(100)},
 		{Address: "127.0.0.1:4171", ID: big.NewInt(200)},
 		{Address: "127.0.0.1:4172", ID: big.NewInt(300)},
@@ -37,7 +37,7 @@ func TestObservedRingFrameFitsTerminal(t *testing.T) {
 }
 
 func TestObservedRingEscapesTerminalControls(t *testing.T) {
-	peers := []node.NodeRef{{Address: "peer\x1b[2J", ID: big.NewInt(100)}}
+	peers := []chord.NodeRef{{Address: "peer\x1b[2J", ID: big.NewInt(100)}}
 	if frame := formatObservedRing("seed", peers, 0, 0); strings.ContainsRune(frame, '\x1b') {
 		t.Fatalf("frame contains an escape from a peer address: %q", frame)
 	}

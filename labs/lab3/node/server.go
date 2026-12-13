@@ -1,61 +1,77 @@
 package node
 
 import (
-	"errors"
-	"fmt"
+	"context"
 	"net"
 	"net/rpc"
-	"strconv"
+	"sync"
 	"time"
 )
 
-func (n *Node) Run() error {
-	if !n.invariant() {
-		return errors.New("node run (invariant violation)")
+// rpcServer lets net/rpc dispatch each call by service name. Both services can
+// handle requests on a single connection, including concurrent requests.
+func (n *Node) rpcServer() (*rpc.Server, error) {
+	server := rpc.NewServer()
+	if err := server.RegisterName("Chord", n.Chord); err != nil {
+		return nil, err
 	}
-	if err := ValidateBind(n.SelfRef.Address); err != nil {
-		return fmt.Errorf("node run: %w", err)
+	if err := server.RegisterName("Files", n.Files); err != nil {
+		return nil, err
 	}
+	return server, nil
+}
 
-	listener, err := net.Listen("tcp", n.SelfRef.Address)
+// Serve owns the listener and incoming connections until cancellation or a
+// listener error. Wait for in-flight work before the caller removes storage.
+func (n *Node) Serve(ctx context.Context, listener net.Listener) error {
+	defer listener.Close()
+	server, err := n.rpcServer()
 	if err != nil {
 		return err
 	}
-	defer listener.Close()
 
-	server := rpc.NewServer()
-	if err := server.RegisterName(rpcServiceName, (*NodeRPC)(n)); err != nil {
-		return err
+	ctx, cancel := context.WithCancel(ctx)
+	var workers sync.WaitGroup
+	defer workers.Wait()
+	defer cancel()
+	// Unblock Accept even when no peer is currently dialing.
+	context.AfterFunc(ctx, func() { listener.Close() })
+
+	// Each job runs serially on its own ticker. A slow repair cannot queue
+	// overlapping repair passes or prevent stabilization from running.
+	schedule := func(interval time.Duration, run func()) {
+		workers.Go(func() {
+			ticker := time.NewTicker(interval)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-ticker.C:
+					run()
+				case <-ctx.Done():
+					return
+				}
+			}
+		})
 	}
+	schedule(n.config.StabilizeInterval, n.Chord.Stabilize)
+	schedule(n.config.FixFingersInterval, n.Chord.FixFingers)
+	schedule(n.config.CheckPredecessorInterval, n.Chord.CheckPredecessor)
+	schedule(2*time.Second, n.Files.RepairFiles)
 
-	done := make(chan struct{})
-	defer close(done)
-	go runPeriodically(done, n.stabilizeInterval, n.Stabilize)
-	go runPeriodically(done, n.fixFingersInterval, n.FixFingers)
-	go runPeriodically(done, n.checkPredecessorInterval, n.CheckPredecessor)
-	go runPeriodically(done, fileRepairInterval, n.RepairFiles)
-	server.Accept(listener)
-	return nil
-}
-
-func runPeriodically(done <-chan struct{}, interval time.Duration, run func()) {
-	ticker := time.NewTicker(interval)
-	defer ticker.Stop()
 	for {
-		select {
-		case <-ticker.C:
-			run()
-		case <-done:
-			return
+		conn, err := listener.Accept()
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil
+			}
+			return err
 		}
+		workers.Go(func() {
+			// Peers reuse connections indefinitely. Wake idle readers on shutdown
+			// and unregister the callback when a peer disconnects first.
+			stop := context.AfterFunc(ctx, func() { conn.Close() })
+			defer stop()
+			server.ServeConn(conn)
+		})
 	}
-}
-
-func ValidateBind(address string) error {
-	_, port, err := net.SplitHostPort(address)
-	number, portErr := strconv.Atoi(port)
-	if err != nil || portErr != nil || number < 1 || number > 65535 {
-		return fmt.Errorf("expected a TCP address with a port from 1 to 65535, got %q", address)
-	}
-	return nil
 }

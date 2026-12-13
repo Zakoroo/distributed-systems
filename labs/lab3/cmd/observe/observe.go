@@ -1,4 +1,4 @@
-package cmd
+package observe
 
 import (
 	"errors"
@@ -13,13 +13,15 @@ import (
 	"text/tabwriter"
 	"time"
 
-	"github.com/Zakoroo/distributed-systems/labs/lab3/node"
+	"github.com/Zakoroo/distributed-systems/labs/lab3/services/chord"
+	"github.com/Zakoroo/distributed-systems/labs/lab3/transport"
 	"github.com/spf13/cobra"
 )
 
 const observeInterval = time.Second
 
-func newObserveCommand() *cobra.Command {
+// NewCommand constructs a read-only viewer that never joins the ring.
+func NewCommand() *cobra.Command {
 	return &cobra.Command{
 		Use:     "observe <host>:<port>",
 		Short:   "Display a live view of a Chord ring without joining it",
@@ -29,9 +31,10 @@ func newObserveCommand() *cobra.Command {
 	}
 }
 
+// runObserver prints one snapshot to a pipe or refreshes an interactive terminal.
 func runObserver(cmd *cobra.Command, args []string) (runErr error) {
 	address := args[0]
-	if err := node.ValidateBind(address); err != nil {
+	if err := transport.ValidateAddress(address); err != nil {
 		return err
 	}
 	host, _, _ := net.SplitHostPort(address)
@@ -45,7 +48,7 @@ func runObserver(cmd *cobra.Command, args []string) (runErr error) {
 	out := cmd.OutOrStdout()
 	terminal, _ := out.(*os.File)
 	if _, _, live := observerTerminalSize(terminal); !live || os.Getenv("TERM") == "dumb" {
-		peers := node.ScanRing(ctx, address, nil)
+		peers := chord.ScanRing(ctx, address, nil)
 		if ctx.Err() != nil {
 			return nil
 		}
@@ -64,9 +67,9 @@ func runObserver(cmd *cobra.Command, args []string) (runErr error) {
 	ticker := time.NewTicker(observeInterval)
 	defer ticker.Stop()
 	// Keep the last reachable peers as alternate entry points if the seed exits.
-	var known []node.NodeRef
+	var known []chord.NodeRef
 	for {
-		peers := node.ScanRing(ctx, address, known)
+		peers := chord.ScanRing(ctx, address, known)
 		if ctx.Err() != nil {
 			return nil
 		}
@@ -88,7 +91,7 @@ func runObserver(cmd *cobra.Command, args []string) (runErr error) {
 }
 
 // formatObservedRing returns a complete frame. Zero dimensions leave the table unbounded.
-func formatObservedRing(address string, peers []node.NodeRef, width, height int) string {
+func formatObservedRing(address string, peers []chord.NodeRef, width, height int) string {
 	// Escape control characters in addresses received from the ring.
 	escape := func(value string) string {
 		quoted := strconv.QuoteToASCII(value)

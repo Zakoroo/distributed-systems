@@ -4,6 +4,9 @@ Nodes form a Chord ring and use finger tables to route each filename to its owne
 The owner replicates files to successors, and a background repair loop updates
 replica placement as nodes join or leave. A separate command shows the live ring.
 
+Use the same build for every node and observer. RPC methods now use the
+`Chord.` and `Files.` prefixes. Older `NodeRPC.` clients cannot join this ring.
+
 ## Try a two-node ring
 
 From the repository root, build with Go 1.27.3 or newer, Make, and a C compiler
@@ -30,4 +33,5 @@ Enter `Exit` at each node prompt to stop the ring, then run
 `make -C labs/lab3 clean` to remove the binary and any remaining temporary storage.
 
 - [Design notes](docs/DESIGN.md) · [Assignment instructions (PDF)](docs/Lab%203_%20Instructions.pdf)
-- [Node implementation](node/) · [CLI and ring viewer](cmd/)
+- [Node lifecycle](node/) · [Chord](services/chord/) · [File storage](services/files/)
+- [RPC transport](transport/) · [Shell](cmd/shell/) · [Ring viewer](cmd/observe/)

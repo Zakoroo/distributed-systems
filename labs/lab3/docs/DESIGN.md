@@ -1,4 +1,36 @@
-# Chord routing so far
+# Lab 3 design
+
+## One node, two services
+
+[Node](../node/node.go) assembles two services using a typed configuration.
+[Serve](../node/server.go) owns a single listener. Go's RPC server reads each
+request and uses the service prefix to choose a receiver. A connection can
+carry a lookup and an upload concurrently.
+
+```mermaid
+flowchart TD
+    Peer[Peer] -->|TCP| RPC[Node RPC server]
+    RPC -->|Chord.FindSuccessor| C[Chord]
+    RPC -->|Files.StoreFile| F[Files]
+    F -->|Lookup and placement| C
+    C --> T[Shared RPC client pool]
+    F --> T
+```
+
+[Chord](../services/chord/) can run without storage. [Files](../services/files/)
+uses Chord for routing and decides when to copy or remove a file. The
+[shell](../cmd/shell/) handles argument parsing and display. The standalone
+[observer](../cmd/observe/) only needs the Chord client.
+
+Each maintenance task runs on its own ticker. A slow pass delays that task's
+next pass. On cancellation, the server closes the listener and incoming
+connections and waits for active handlers and maintenance passes before the
+CLI removes storage. Outgoing calls in progress can delay shutdown.
+
+See the [service boundary decision](../../../knowledge/decisions/0008-lab3-services.md)
+for alternatives and the RPC compatibility change.
+
+## Chord routing
 
 A new node starts with itself in both routing tables. A joining node asks an
 existing peer to find the owner of its ID, then uses that owner as its first
@@ -10,10 +42,10 @@ whether that successor knows a closer predecessor, refreshes its backup
 successors, and tells its selected successor about itself. A node can return
 to a singleton ring when its known peers disappear.
 
-The RPC server and shell can read routing state while stabilization runs.
-The node's mutex protects routing state, and stabilization copies the
-references it needs before making RPC calls so other handlers can continue.
-Node IDs in published references are treated as immutable.
+Chord owns the predecessor, successors, fingers and finger cursor. Its read
+lock protects the table copies used for routing and display. The caller can
+iterate over those snapshots after unlocking. Slices are copied shallowly.
+Treat published node IDs as immutable and use a fresh `big.Int` for arithmetic.
 
 The finger repair timer refreshes one entry per tick using an iterative lookup.
 The predecessor timer probes the current predecessor and clears it on failure
@@ -26,18 +58,24 @@ and are mutually exclusive. Plain `PrintState` shows both full tables.
 
 ## RPC connections
 
-Each node keeps one open TCP connection per peer and sends all calls to that
-peer over it. Go's `rpc.Client` can carry several calls at once. A call that
-times out closes its connection, since one call on a shared connection cannot
-be cancelled. A failed call on a reused connection retries once on a new
-connection, which handles a peer that restarted at the same address.
+Each node acts as an [RPC client](../../../knowledge/concepts/networking/rpc-clients.md)
+when contacting a peer and as a server when answering requests. The two
+[`Ping` functions](../services/chord/rpc.go) show both roles. Chord and Files
+share one cached outgoing `rpc.Client` per peer address. Several requests
+can be in flight on that connection.
+
+If the context expires while waiting for a reply, the client closes the
+connection, which can interrupt other calls. A server error leaves the
+connection open. A transport failure on a reused connection triggers one
+retry to handle stale connections. A lost reply can also cause a retry
+after the peer has already performed the operation.
 
 Opening a connection per call created about 60 new connections per second
 per EC2 instance. Linux keeps each closed connection in its
 connection-tracking table for two minutes. On a `t3.micro` the table holds
 7,680 entries, so it filled up and the kernel dropped new connection
 attempts. Nodes then saw live peers as dead. See
-[`callRPCContext`](../node/rpc.go).
+[`transport.CallContext`](../transport/client.go).
 
 ## File transfer
 
@@ -70,6 +108,43 @@ timer. On a later repair pass, an expired copy is removed only if the
 current owner confirms that it has the same or a newer version. A write
 that replaces a local copy also resets its timer. Ownership handoff and
 cleanup are eventual, and recovery requires at least one reachable copy.
+
+## Coordination during repair
+
+Files protects the directory, versions and cleanup timers with one mutex.
+Ordinary writes and reads leave Chord free to update its tables. Neither
+service holds its state lock during an outgoing RPC.
+
+Two decisions need both local views. [FilePlacement](../services/files/rpc.go)
+reports the version, ownership and successor membership together.
+[Cleanup](../services/files/replication.go) must keep both the version and
+ownership stable through removal. Both paths take the Files lock first, then
+use [WithPlacement](../services/chord/chord.go) to hold a Chord read lock.
+The callback must never call back into Chord or acquire another service lock.
+
+```mermaid
+sequenceDiagram
+    participant F as Files
+    participant P as Remote owner
+    participant C as Local Chord
+    F->>P: Ask about placement without local locks
+    P-->>F: Version and assignment
+    F->>F: Lock files and recheck local version
+    F->>C: WithPlacement takes a read lock
+    C-->>F: Run decision with local ownership stable
+    F->>F: Keep copy or remove after confirmed handoff
+    F-->>C: Return from decision and release read lock
+    F->>F: Unlock files
+```
+
+An intervening upload invalidates the old decision. A predecessor change
+can also make this node responsible again. Holding both locks through
+removal can briefly delay routing updates. Remote topology can still change,
+so the grace period and repeated checks remain necessary.
+
+See [snapshots and stale checks](../../../knowledge/concepts/concurrency/stale-checks.md),
+the [ownership regression tests](../services/files/files_test.go) and the
+[two-node handoff test](../node/server_test.go).
 
 ## Observing a ring
 

@@ -1,6 +1,7 @@
 package node
 
 import (
+	"context"
 	"math/big"
 	"net"
 	"net/rpc"
@@ -8,6 +9,10 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/Zakoroo/distributed-systems/labs/lab3/services/chord"
+	"github.com/Zakoroo/distributed-systems/labs/lab3/services/files"
+	"github.com/Zakoroo/distributed-systems/labs/lab3/transport"
 )
 
 // SlowRPC blocks until release is closed, to test call timeouts.
@@ -16,11 +21,6 @@ type SlowRPC struct{ release chan struct{} }
 func (s *SlowRPC) Wait(_ *struct{}, _ *struct{}) error {
 	<-s.release
 	return nil
-}
-
-// pingPeer succeeds if a Chord node answers at address.
-func pingPeer(address string) error {
-	return callRPC(address, rpcServiceName+".Ping", &struct{}{}, &struct{}{})
 }
 
 // testServer serves a node's RPCs and counts accepted connections.
@@ -37,12 +37,12 @@ func startTestServer(t *testing.T, address string, slow *SlowRPC) *testServer {
 	if err != nil {
 		t.Fatal(err)
 	}
-	builder, err := New(listener.Addr().String(), "10")
+	n, err := New(Config{Address: listener.Addr().String(), ID: "10", StorageRoot: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
-	server := rpc.NewServer()
-	if err := server.RegisterName(rpcServiceName, (*NodeRPC)(builder.Build())); err != nil {
+	server, err := n.rpcServer()
+	if err != nil {
 		t.Fatal(err)
 	}
 	if slow != nil {
@@ -82,26 +82,40 @@ func (s *testServer) stop() {
 func TestCallsReuseOneConnection(t *testing.T) {
 	s := startTestServer(t, "127.0.0.1:0", nil)
 	address := s.listener.Addr().String()
-	for range 20 {
-		if err := pingPeer(address); err != nil {
-			t.Fatal(err)
-		}
+	// Warm the shared connection, then overlap Chord and Files calls on it.
+	if err := chord.Ping(address); err != nil {
+		t.Fatal(err)
 	}
+	var pending sync.WaitGroup
+	for range 10 {
+		pending.Go(func() {
+			var version files.FileVersion
+			if err := transport.Call(address, "Files.FileVersion", "missing.txt", &version); err != nil {
+				t.Error(err)
+			}
+		})
+		pending.Go(func() {
+			if err := chord.Ping(address); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	pending.Wait()
 	if got := s.accepted.Load(); got != 1 {
-		t.Fatalf("20 calls opened %d connections, want 1", got)
+		t.Fatalf("mixed calls opened %d connections, want 1", got)
 	}
 }
 
 func TestCallReconnectsAfterPeerRestart(t *testing.T) {
 	first := startTestServer(t, "127.0.0.1:0", nil)
 	address := first.listener.Addr().String()
-	if err := pingPeer(address); err != nil {
+	if err := chord.Ping(address); err != nil {
 		t.Fatal(err)
 	}
 	first.stop()
 
 	second := startTestServer(t, address, nil)
-	if err := pingPeer(address); err != nil {
+	if err := chord.Ping(address); err != nil {
 		t.Fatalf("ping after restart: %v", err)
 	}
 	if got := second.accepted.Load(); got != 1 {
@@ -116,7 +130,7 @@ func TestCallTimeoutReplacesConnection(t *testing.T) {
 	address := s.listener.Addr().String()
 
 	start := time.Now()
-	err := callRPCWithTimeout(address, "Slow.Wait", &struct{}{}, &struct{}{}, 100*time.Millisecond)
+	err := transport.CallContext(context.Background(), address, "Slow.Wait", &struct{}{}, &struct{}{}, 100*time.Millisecond)
 	if err == nil || err.Error() != "rpc timeout" {
 		t.Fatalf("slow call returned %v, want rpc timeout", err)
 	}
@@ -124,7 +138,7 @@ func TestCallTimeoutReplacesConnection(t *testing.T) {
 		t.Fatalf("timeout took %v", elapsed)
 	}
 	// The stuck connection was closed, so the next call uses a new one.
-	if err := pingPeer(address); err != nil {
+	if err := chord.Ping(address); err != nil {
 		t.Fatal(err)
 	}
 	if got := s.accepted.Load(); got != 2 {
@@ -135,12 +149,12 @@ func TestCallTimeoutReplacesConnection(t *testing.T) {
 func TestMethodErrorKeepsConnection(t *testing.T) {
 	s := startTestServer(t, "127.0.0.1:0", nil)
 	address := s.listener.Addr().String()
-	var reply FindReply
-	err := callRPC(address, rpcServiceName+".FindSuccessor", big.NewInt(-1), &reply)
+	var reply chord.FindReply
+	err := transport.Call(address, "Chord.FindSuccessor", big.NewInt(-1), &reply)
 	if _, ok := err.(rpc.ServerError); !ok {
 		t.Fatalf("invalid lookup returned %v, want a server error", err)
 	}
-	if err := pingPeer(address); err != nil {
+	if err := chord.Ping(address); err != nil {
 		t.Fatal(err)
 	}
 	if got := s.accepted.Load(); got != 1 {

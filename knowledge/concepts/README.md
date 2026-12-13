@@ -11,7 +11,7 @@ connects the topics to the actual implementation.
 | Subject index | Start here to understand |
 | --- | --- |
 | [Go fundamentals](go/go-fundamentals.md) | Types, functions, interfaces, generics, errors, modules, CLI arguments, tests, and regex. |
-| [Networking and HTTP](networking/networking-and-http.md) | TCP, HTTP messages, request routing, and middleware. |
+| [Networking and HTTP](networking/networking-and-http.md) | TCP, HTTP messages, request routing, middleware, and RPC clients. |
 | [Files and I/O](files/files-and-io.md) | Streams, buffering, file modes, paths, and validation. |
 | [Concurrency](concurrency/concurrency.md) | Goroutines, channels, mutexes, semaphores, keyed locks, admission while waiting, and publish-subscribe. |
 

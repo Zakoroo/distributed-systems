@@ -1,4 +1,4 @@
-package node
+package chord
 
 import (
 	"context"
@@ -11,20 +11,19 @@ import (
 )
 
 func TestRingViewDoesNotShareSuccessorSlice(t *testing.T) {
-	builder, err := New("127.0.0.1:4170", "10")
+	n, err := New("127.0.0.1:4170", "10", 1)
 	if err != nil {
 		t.Fatal(err)
 	}
-	n := builder.Build()
 	var view RingView
-	if err := (*NodeRPC)(n).RingView(&struct{}{}, &view); err != nil {
+	if err := n.RingView(&struct{}{}, &view); err != nil {
 		t.Fatal(err)
 	}
-	if view.Self != n.SelfRef || len(view.Successors) != 1 || view.Successors[0] != n.SelfRef {
+	if view.Self != n.self || len(view.Successors) != 1 || view.Successors[0] != n.self {
 		t.Fatalf("unexpected ring view: %+v", view)
 	}
 	view.Successors[0] = NodeRef{}
-	if n.Successors[0] != n.SelfRef || n.Predecessor != nil {
+	if n.successors[0] != n.self || n.predecessor != nil {
 		t.Fatal("reading ring state changed the node's routing state")
 	}
 }
@@ -57,12 +56,12 @@ func TestScanRingFollowsSuccessorsAndSurvivesSeedLoss(t *testing.T) {
 }
 
 func TestRingViewOverRPC(t *testing.T) {
-	builder, err := New("127.0.0.1:4170", "10")
+	n, err := New("127.0.0.1:4170", "10", 1)
 	if err != nil {
 		t.Fatal(err)
 	}
 	server := rpc.NewServer()
-	if err := server.RegisterName(rpcServiceName, (*NodeRPC)(builder.Build())); err != nil {
+	if err := server.RegisterName("Chord", n); err != nil {
 		t.Fatal(err)
 	}
 	serverConn, clientConn := net.Pipe()
@@ -70,7 +69,7 @@ func TestRingViewOverRPC(t *testing.T) {
 	client := rpc.NewClient(clientConn)
 	defer client.Close()
 	var view RingView
-	if err := client.Call(rpcServiceName+".RingView", &struct{}{}, &view); err != nil {
+	if err := client.Call("Chord.RingView", &struct{}{}, &view); err != nil {
 		t.Fatal(err)
 	}
 	if view.Self.Address != "127.0.0.1:4170" || view.Self.ID.Int64() != 10 ||

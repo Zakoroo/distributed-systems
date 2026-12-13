@@ -1,25 +1,27 @@
-package node
+package shell
 
 import (
 	"bytes"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/Zakoroo/distributed-systems/labs/lab3/node"
 	"github.com/spf13/cobra"
 )
 
 func TestPrintStateAlignsLongValues(t *testing.T) {
-	builder, err := New("[2001:db8:1234:5678:90ab:cdef:1234:5678]:4170", "")
+	n, err := node.New(node.Config{Address: "[2001:db8:1234:5678:90ab:cdef:1234:5678]:4170", StorageRoot: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
-	n := builder.Build()
-	n.FingerTable[1] = NodeRef{Address: "127.0.0.1:4171", ID: HashString("peer")}
+
 	var output bytes.Buffer
 	cmd := &cobra.Command{}
 	cmd.SetOut(&output)
-	if err := n.printState(cmd, 0, 0); err != nil {
+	if err := printState(n, cmd, 0, 0); err != nil {
 		t.Fatal(err)
 	}
 
@@ -50,11 +52,11 @@ func TestPrintStateAlignsLongValues(t *testing.T) {
 }
 
 func TestPrintStateLimits(t *testing.T) {
-	builder, err := New("127.0.0.1:4170", "10")
+	n, err := node.New(node.Config{Address: "127.0.0.1:4170", ID: "10", Successors: 3, StorageRoot: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
-	n := builder.SetMetric("r", 3).Build()
+	const m = 160 // One finger per bit of a SHA-1 key.
 
 	for _, tc := range []struct {
 		args                             []string
@@ -70,7 +72,7 @@ func TestPrintStateLimits(t *testing.T) {
 		{successors: 3, fingers: m},
 	} {
 		var output bytes.Buffer
-		cmd := n.shellCommand(&output, &output)
+		cmd := shellCommand(n, &output, &output)
 		cmd.SetArgs(append([]string{"PrintState"}, tc.args...))
 		err := cmd.Execute()
 		if tc.invalid {
@@ -102,6 +104,29 @@ func TestPrintStateLimits(t *testing.T) {
 			if got := strings.Fields(lines[1])[0]; got != strconv.Itoa(first) {
 				t.Fatalf("%v: first index = %s, want %d", tc.args, got, first)
 			}
+		}
+	}
+}
+
+func TestStoreAndLookupCommands(t *testing.T) {
+	root := t.TempDir()
+	n, err := node.New(node.Config{Address: "127.0.0.1:4170", ID: "10", StorageRoot: root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(root, "example.txt")
+	if err := os.WriteFile(path, []byte("hello"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct{ command, arg, want string }{
+		{"StoreFile", path, "Stored \"example.txt\" at 127.0.0.1:4170\n"},
+		{"lookup", "example.txt", "Node ID: 10\nAddress: 127.0.0.1:4170\nhello\n"},
+	} {
+		var output bytes.Buffer
+		cmd := shellCommand(n, &output, &output)
+		cmd.SetArgs([]string{test.command, test.arg})
+		if err := cmd.Execute(); err != nil || output.String() != test.want {
+			t.Errorf("%s returned %q, %v", test.command, output.String(), err)
 		}
 	}
 }
