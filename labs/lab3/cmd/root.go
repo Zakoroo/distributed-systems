@@ -40,7 +40,7 @@ var rootCmd = &cobra.Command{
 
 // validateFlags enforces the lab limits before converting milliseconds to durations.
 func validateFlags(_ *cobra.Command, _ []string) error {
-	limits := [...]struct {
+	limits := []struct {
 		flag  string
 		value int
 		max   int

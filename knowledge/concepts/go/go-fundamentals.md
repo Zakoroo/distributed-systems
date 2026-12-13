@@ -6,7 +6,7 @@ Read these notes in order if Go is new to you. Each explains a small set of idea
 without depending on the current application design.
 
 1. [Values, types, and control flow](values-and-control-flow.md): declarations,
-   slices, maps, structs, pointers, methods, loops, and conditions.
+   arrays, slices, maps, structs, pointers, methods, loops, and conditions.
 2. [Functions, interfaces, and generics](functions-and-types.md): callbacks,
    closures, type parameters, and how components fit together.
 3. [Errors and cleanup](errors-and-cleanup.md): return values, `nil`, wrapping,

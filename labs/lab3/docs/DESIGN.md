@@ -3,6 +3,8 @@
 ## One node, two services
 
 [Node](../node/node.go) assembles two services using a typed configuration.
+Before building it, [the CLI](../cmd/root.go#L42-L59) checks four numeric
+flags using an [array of anonymous structs](../../../knowledge/concepts/go/values-and-control-flow.md#array-literals-with-inferred-length).
 [Serve](../node/server.go) owns a single listener. Go's RPC server reads each
 request and uses the service prefix to choose a receiver. A connection can
 carry a lookup and an upload concurrently.
@@ -25,7 +27,9 @@ uses Chord for routing and decides when to copy or remove a file. The
 Each maintenance task runs on its own ticker. A slow pass delays that task's
 next pass. On cancellation, the server closes the listener and incoming
 connections and waits for active handlers and maintenance passes before the
-CLI removes storage. Outgoing calls in progress can delay shutdown.
+CLI removes storage. Each connection worker [unregisters its cancellation
+callback](../../../knowledge/concepts/go/context-and-cancellation.md#unblocking-a-read-with-afterfunc)
+when the peer disconnects first. Outgoing calls in progress can delay shutdown.
 
 See the [service boundary decision](../../../knowledge/decisions/0008-lab3-services.md)
 for alternatives and the RPC compatibility change.
@@ -152,9 +156,11 @@ Run `./main observe 127.0.0.1:4170` from the Lab 3 directory, using the
 address of any member. This client makes outgoing read-only RPCs and has
 no listener, node storage, or ring membership.
 
-The observer follows each member's advertised successors, so it can discover
-the reachable ring even if each peer maintains only one successor. If the
-entry node exits, later scans try peers from the last successful scan.
+The [scanner](../services/chord/observe.go) uses [breadth-first search](../../../knowledge/concepts/networking/peer-discovery.md)
+to follow the successors returned by `Chord.RingView`. It queries peers
+one at a time and sorts valid replies by node ID. Only a failed or invalid
+seed response triggers a fallback to the last nonempty scan. A broken link
+farther along can therefore leave some live nodes out of the table.
 
 On an ANSI-capable Unix terminal the observer refreshes the table once per
 second, or as soon as the current scan finishes if it takes longer. The view

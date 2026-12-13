@@ -53,6 +53,33 @@ accesses what it points to. The pointer receiver above lets the method update
 the original Counter. A nil pointer points to no value and cannot be dereferenced.
 Copying a struct copies its fields, which may still refer to shared data.
 
+## Array literals with inferred length
+
+In `[...]int{10, 20, 30}`, Go infers the length at compile time. The type
+is `[3]int`, a fixed-length array. Empty brackets in `[]int{10, 20, 30}`
+create a slice instead.
+
+An array can also hold records whose type is written inline.
+
+```go
+items := [...]struct {
+    name string
+    count int
+}{
+    {name: "pens", count: 3},
+    {name: "pads", count: 2},
+}
+```
+
+The first pair of braces defines the fields of an anonymous struct.
+The next pair encloses the array's initial values. Each inner pair creates
+one record. Here `len(items)` is 2 and `items[0].name` is `"pens"`.
+
+### Project example
+
+[Lab 3 flag validation](../../../labs/lab3/cmd/root.go#L42-L59) uses one
+record per command-line flag so a single loop can check all four ranges.
+
 ## Follow execution
 
 `if` selects a branch, `switch` selects among cases, and `for` repeats work.

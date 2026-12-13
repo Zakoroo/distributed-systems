@@ -34,3 +34,26 @@ separate responsibilities; see [waiting and admission](../concurrency/waiting-go
 A context attached to a raw parsed HTTP request does not automatically observe a
 client disconnect. That integration must be implemented by the transport or
 bounded with an application timeout. See [Go's context package](https://pkg.go.dev/context).
+
+## Unblocking a read with AfterFunc
+
+A connection waiting for bytes can stay blocked even after cancellation.
+If the function owns the connection, it can arrange to close it on cancellation.
+
+```go
+func readOnce(ctx context.Context, conn net.Conn, buf []byte) (int, error) {
+    defer conn.Close()
+    stop := context.AfterFunc(ctx, func() { conn.Close() })
+    defer stop()
+    return conn.Read(buf)
+}
+```
+
+If the read finishes first, the deferred `stop()` unregisters the callback
+before the ordinary close runs. This lets a long-lived context release the
+callback's reference to the connection. If cancellation wins, Go starts the
+callback in its own goroutine. Closing the connection wakes the blocked read.
+`stop()` cannot interrupt a callback that has started or wait for it to finish.
+
+In [Lab 3](../../../labs/lab3/node/server.go#L61-L76), the RPC library handles
+the ordinary close when it finishes serving the connection.
