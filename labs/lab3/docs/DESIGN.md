@@ -24,6 +24,21 @@ Use `PrintState --head 5` or `PrintState --tail 5` to show the first or
 last five entries in each routing table. The flags take a positive count
 and are mutually exclusive. Plain `PrintState` shows both full tables.
 
+## RPC connections
+
+Each node keeps one open TCP connection per peer and sends all calls to that
+peer over it. Go's `rpc.Client` can carry several calls at once. A call that
+times out closes its connection, since one call on a shared connection cannot
+be cancelled. A failed call on a reused connection retries once on a new
+connection, which handles a peer that restarted at the same address.
+
+Opening a connection per call created about 60 new connections per second
+per EC2 instance. Linux keeps each closed connection in its
+connection-tracking table for two minutes. On a `t3.micro` the table holds
+7,680 entries, so it filled up and the kernel dropped new connection
+attempts. Nodes then saw live peers as dead. See
+[`callRPCContext`](../node/rpc.go).
+
 ## File transfer
 
 `StoreFile <path>` hashes the basename and sends the file to the owner via
@@ -34,7 +49,8 @@ exit, and `make clean` clears the entire `.node-tmp` directory. A successful
 upload of the same name replaces the previous contents. Files are capped at
 1 MiB. Fetch and replica writes use a 10-second transfer deadline. A primary
 upload allows 30 seconds for the owner to finish its replica calls. Routing
-RPCs keep their one-second deadline.
+RPCs use a three-second deadline, which leaves room for TCP to resend a lost
+connection attempt after one second.
 
 The owner sends a replica to each distinct peer in its successor list and
 reports incomplete replication if a peer cannot be reached. A repair loop

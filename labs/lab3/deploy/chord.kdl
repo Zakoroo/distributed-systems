@@ -1,0 +1,35 @@
+// Zellij layout for the cloud demo: an observer pane and 3 x 4 node panes.
+//   zellij --layout labs/lab3/deploy/chord.kdl
+//
+// Every pane is an SSH shell on its instance (aliases from ~/.ssh/config),
+// where you type chord commands. Pane titles show the suggested port and the
+// instance's private IP. Update the IPs if the instances are ever replaced.
+// When a shell exits, press Enter in its pane to reconnect.
+layout {
+    pane size=1 borderless=true {
+        plugin location="compact-bar"
+    }
+    pane split_direction="vertical" {
+        pane size="30%" name="observer · chord-a 172.31.26.160" command="ssh" { args "chord-a"; }
+        pane {
+            pane split_direction="vertical" {
+                pane name="a:4170 · 172.31.26.160" command="ssh" { args "chord-a"; }
+                pane name="a:4171 · 172.31.26.160" command="ssh" { args "chord-a"; }
+                pane name="a:4172 · 172.31.26.160" command="ssh" { args "chord-a"; }
+                pane name="a:4173 · 172.31.26.160" command="ssh" { args "chord-a"; }
+            }
+            pane split_direction="vertical" {
+                pane name="b:4170 · 172.31.26.222" command="ssh" { args "chord-b"; }
+                pane name="b:4171 · 172.31.26.222" command="ssh" { args "chord-b"; }
+                pane name="b:4172 · 172.31.26.222" command="ssh" { args "chord-b"; }
+                pane name="b:4173 · 172.31.26.222" command="ssh" { args "chord-b"; }
+            }
+            pane split_direction="vertical" {
+                pane name="c:4170 · 172.31.22.39" command="ssh" { args "chord-c"; }
+                pane name="c:4171 · 172.31.22.39" command="ssh" { args "chord-c"; }
+                pane name="c:4172 · 172.31.22.39" command="ssh" { args "chord-c"; }
+                pane name="c:4173 · 172.31.22.39" command="ssh" { args "chord-c"; }
+            }
+        }
+    }
+}

@@ -1,0 +1,6 @@
+main
+.node-tmp/
+docs/
+deploy/
+Dockerfile
+.dockerignore

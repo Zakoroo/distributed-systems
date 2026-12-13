@@ -25,7 +25,7 @@ func (r *NodeRPC) RingView(_ *struct{}, reply *RingView) error {
 func ScanRing(ctx context.Context, seed string, known []NodeRef) []NodeRef {
 	return scanRing(ctx, seed, known, func(address string) (RingView, error) {
 		var view RingView
-		err := callRPCContext(ctx, address, rpcServiceName+".RingView", &struct{}{}, &view, time.Second)
+		err := callRPCContext(ctx, address, rpcServiceName+".RingView", &struct{}{}, &view, time.Second*3)
 		return view, err
 	})
 }

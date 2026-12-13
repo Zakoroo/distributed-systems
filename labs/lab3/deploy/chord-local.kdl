@@ -1,0 +1,28 @@
+// Local rehearsal of the demo layout: an observer pane and 8 node panes, all
+// on this machine. Open it from the repository root:
+//   zellij --layout labs/lab3/deploy/chord-local.kdl
+//
+// Every pane is a shell with the chord command loaded from chord.bash. Use
+// 127.0.0.1 as the address. When a shell exits, press Enter to reopen it.
+layout {
+    pane size=1 borderless=true {
+        plugin location="compact-bar"
+    }
+    pane split_direction="vertical" {
+        pane size="30%" name="observer" command="bash" { args "-c" "source labs/lab3/deploy/chord.bash && export -f chord && exec bash"; }
+        pane {
+            pane split_direction="vertical" {
+                pane name="4170" command="bash" { args "-c" "source labs/lab3/deploy/chord.bash && export -f chord && exec bash"; }
+                pane name="4171" command="bash" { args "-c" "source labs/lab3/deploy/chord.bash && export -f chord && exec bash"; }
+                pane name="4172" command="bash" { args "-c" "source labs/lab3/deploy/chord.bash && export -f chord && exec bash"; }
+                pane name="4173" command="bash" { args "-c" "source labs/lab3/deploy/chord.bash && export -f chord && exec bash"; }
+            }
+            pane split_direction="vertical" {
+                pane name="4174" command="bash" { args "-c" "source labs/lab3/deploy/chord.bash && export -f chord && exec bash"; }
+                pane name="4175" command="bash" { args "-c" "source labs/lab3/deploy/chord.bash && export -f chord && exec bash"; }
+                pane name="4176" command="bash" { args "-c" "source labs/lab3/deploy/chord.bash && export -f chord && exec bash"; }
+                pane name="4177" command="bash" { args "-c" "source labs/lab3/deploy/chord.bash && export -f chord && exec bash"; }
+            }
+        }
+    }
+}
