@@ -29,8 +29,7 @@ func (s *Service) Stabilize() {
 	} else {
 		_ = transport.Call(successor.Address, "Chord.FindPredecessor", &struct{}{}, &predecessor)
 	}
-	if predecessor.Found && s.live(predecessor.Ref, checked) &&
-		between(predecessor.Ref.ID, s.self.ID, successor.ID, false) {
+	if predecessor.Found && s.live(predecessor.Ref, checked) && between(predecessor.Ref.ID, s.self.ID, successor.ID, false) {
 		successor = predecessor.Ref
 	}
 
