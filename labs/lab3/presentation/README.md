@@ -13,9 +13,9 @@ The [original export](Lab%203%20Chord.html) is unchanged.
 | 2:30 | 3 · Replication | Stop N42. N48 already has the file and serves reads before repair restores the fourth copy on N14. |
 | 4:00 | 4 · Cleanup | Restart N42 empty. Restore its copy and choose one outcome for N14 after the ten-second wait. |
 | 5:45 | 5 · Versions | Deliver v2 before v1. N48 rejects the late copy. Show how nodes resolve equal timestamps. |
-| 7:30 | 6 · RPC connections | Trace a file request and a ping over the same connection. Show how the client matches replies that arrive out of order. Finish with the local test result. |
+| 7:30 | 6 · Cloud deployment | Show one connection per peer and why it matters on EC2. Trace a file request and a ping over that connection. Finish with the Zellij and VPC layout. |
 
-The talk starts directly with the lookup and ends on the connection test.
+The talk starts directly with the lookup and ends on the cloud setup.
 Switch to the terminal demo at ten minutes. Save the optional experiment on
 slide 3 for questions.
 
@@ -85,6 +85,6 @@ maintenance passes.
   The owner advances the timestamp even if its clock moves backwards.
   Replicas preserve the timestamp and writer address. Clock skew can still
   affect the ordering of writes by different owners.
-- Slide 6 uses the [connection reuse test](../node/rpc_test.go). The server
-  accepted one connection for a warm-up ping, ten more pings and ten file
-  version checks.
+- Slide 6 follows the [RPC transport](../transport/client.go) and the
+  [cloud deployment guide](../deploy/README.md). The diagram uses the demo's
+  private IPs and its 3 × 3 [Zellij layout](../deploy/chord.kdl).

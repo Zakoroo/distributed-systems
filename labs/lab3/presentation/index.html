@@ -240,7 +240,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     <nav aria-label="Chapters">
       <button data-slide="0">Basic Chord</button>
       <button data-slide="2">Robust file storage</button>
-      <button data-slide="5">RPC connections</button>
+      <button data-slide="5">Cloud deployment</button>
     </nav>
   </header>
   <main>
@@ -360,16 +360,16 @@ const slides = [
     ]
   },
   {
-    title:'How do two calls share one connection?',
+    title:'How do nodes reach each other on EC2?',
     steps:[
-      ['N8 reuses <strong>one RPC client</strong> for both lookups and file transfers to N42. If N42 starts a call to N8, it uses its own client.', 'Send two calls'],
-      ['N8 requests a file, then sends a ping. N42 can answer the ping first. N8 matches each reply to its call by <strong>request number</strong>.', 'Show the test result'],
-      ['We sent one warm-up ping, then 20 concurrent calls to the same peer. The server accepted <strong>one TCP connection</strong>.']
+      ['Each node keeps <strong>one open connection per peer</strong> and reuses it for every call. A new connection per call overloaded the EC2 instances.', 'Send two calls'],
+      ['Calls can overlap. N42 answers the ping before the file, and N8 matches each reply to its call by <strong>request number</strong>.', 'Show the cloud setup'],
+      ['Zellij shows <strong>nine nodes</strong> over SSH, three on each EC2 instance. The instances share a <strong>VPC</strong>, so nodes connect through private IPs.']
     ],
     notes:[
-      'Opening a connection for every call made routine maintenance expensive. Each node runs one RPC server and caches one outgoing client per peer address. Chord and Files share that client.',
-      'Go sends requests in sequence, but the server can handle them concurrently. Replies travel back on the same connection. Closing it after a timeout can interrupt both calls.',
-      'The local test counts connections accepted by the server during one warm-up ping and 20 overlapping calls.'
+      'Opening a TCP connection for every call created about 60 short-lived connections per second on each instance. Linux tracks each closed connection for two minutes, and a t3.micro tracks at most 7,680. When the table filled, the kernel dropped new connections, pings failed and nodes left the ring. Now each node caches one client per peer address, shared by Chord and Files. If N42 calls N8, it uses its own connection.',
+      'Go sends requests in sequence, but the server can handle them concurrently. Replies travel back on the same connection. Closing it after a timeout can interrupt both calls, so the next call opens a fresh connection.',
+      'The laptop only displays the demo: each Zellij pane is an SSH shell on chord-a, chord-b or chord-c, reached through their public IPs. The observer pane runs on chord-a. Nodes run in Docker with host networking and advertise private IPs, so Chord traffic stays inside the VPC. The security group chord-sg allows SSH from our IP and ports 4170–4179 only between its own instances.'
     ]
   }
 ]
@@ -976,14 +976,33 @@ function connectionArt() {
     ['#1  Read hello.txt',103,'blue'],['#2  Ping',187,'mint'],
     ['#2  Ping reply',280,'mint',true],['#1  File reply',369,'blue',true]
   ]) + row('Two overlapping calls','One connection','blue')
-  return `<div class="chart">
-    <h2>Local test against one peer</h2>
-    <div class="result blue">21 <small>calls</small></div>
-    ${meter(1,'blue','calls')}
-    <div class="result mint">1 <small>TCP connection</small></div>
-    ${meter(1/21,'mint','connections')}
-    <p>1 warm-up ping + 10 pings + 10 file version checks</p>
-  </div>`
+  return cloudArt()
+}
+
+// The laptop reaches each instance over SSH. Nodes talk inside the VPC.
+function cloudArt() {
+  const hosts=[['chord-a','172.31.26.160'],['chord-b','172.31.26.222'],['chord-c','172.31.22.39']]
+  const muted='var(--muted)'
+  const parts=[arrows(),
+    `<rect x="14" y="160" width="660" height="296" rx="18" fill="none" stroke="${color.mint}" stroke-width="2" stroke-dasharray="8 6"/>`,
+    label(70,190,'VPC','tag',color.mint),
+    `<rect x="234" y="10" width="220" height="80" rx="14" fill="white" stroke="${color.blue}" stroke-width="2"/>`,
+    label(344,45,'Laptop · Zellij','node'),label(344,74,'observer + 9 panes','tag',muted),
+    label(548,132,'SSH · public IPs','caption')]
+  for (const [i,[name,ip]] of hosts.entries()) {
+    const x=40+i*209, mid=x+95
+    parts.push(`<path d="M344 90L${mid} 200" class="route" pathLength="1" stroke="#a7b3c1" stroke-width="2" fill="none" marker-end="url(#gray)"/>`,
+      `<rect x="${x}" y="206" width="190" height="140" rx="14" fill="white" stroke="#b1bdc9" stroke-width="2"/>`,
+      label(mid,242,name,'node'),label(mid,270,ip,'tag',muted),
+      `<path d="M${mid} 346V384" stroke="${color.mint}" stroke-width="3"/>`)
+    for (const [j,port] of [4170,4171,4172].entries())
+      parts.push(`<rect x="${x+10+j*58}" y="290" width="54" height="36" rx="18" fill="${color.blue}"/>`,
+        label(x+37+j*58,314,port,'tag','white'))
+  }
+  parts.push(`<path d="M135 384H553" stroke="${color.mint}" stroke-width="3"/>`,
+    label(344,420,'Chord RPC · private IPs · ports 4170–4179','caption',color.mint))
+  return svg(470,'A laptop running Zellij connects over SSH to three EC2 instances in one VPC',parts.join(''))+
+    row('Demo layout','3 instances × 3 nodes','blue')
 }
 
 function trialText() {
