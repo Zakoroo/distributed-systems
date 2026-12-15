@@ -33,6 +33,7 @@ Enter `Exit` at each node prompt to stop the ring, then run
 `make -C labs/lab3 clean` to remove the binary and any remaining temporary storage.
 
 - [Design notes](docs/DESIGN.md) · [Assignment instructions (PDF)](docs/Lab%203_%20Instructions.pdf)
+- [Cloud deployment on AWS EC2 with Docker](deploy/README.md)
 - [Interactive presentation](presentation/index.html) · [Presenter guide](presentation/README.md)
 - [Node lifecycle](node/) · [Chord](services/chord/) · [File storage](services/files/)
 - [RPC transport](transport/) · [Shell](cmd/shell/) · [Ring viewer](cmd/observe/)

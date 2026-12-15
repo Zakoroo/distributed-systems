@@ -4,3 +4,4 @@ docs/
 deploy/
 Dockerfile
 .dockerignore
+presentation/
